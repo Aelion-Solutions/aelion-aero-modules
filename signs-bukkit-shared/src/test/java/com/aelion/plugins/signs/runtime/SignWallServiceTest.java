@@ -7,8 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.aelion.aero.api.AeroFleetService;
 import com.aelion.aero.api.FleetGroupSnapshot;
 import com.aelion.aero.api.FleetServerSnapshot;
+import com.aelion.aero.api.FleetSnapshot;
 import com.aelion.plugins.signs.config.AnimationConfig;
 import com.aelion.plugins.signs.config.AnimationSyncMode;
+import com.aelion.plugins.signs.config.ClickFeedbackConfig;
 import com.aelion.plugins.signs.config.ForcefieldConfig;
 import com.aelion.plugins.signs.config.ForcefieldShape;
 import com.aelion.plugins.signs.config.MemberFilterSpec;
@@ -19,6 +21,9 @@ import com.aelion.plugins.signs.model.ManagedSign;
 import com.aelion.plugins.signs.platform.SignsPlatform;
 import com.aelion.plugins.signs.store.SignStore;
 import java.io.File;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,9 +33,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -172,6 +179,229 @@ class SignWallServiceTest {
         assertEquals(1, service.clickCooldownSize());
     }
 
+    @Test
+    void eventDrivenFleetListenerRepaintsImmediatelyAndUnsubscribesOnShutdown() {
+        SignStore store = new SignStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        ManagedSign sign = new ManagedSign("lobby", 1, 64, 1, "bedwars", null);
+        store.put(sign);
+
+        FakeScheduler scheduler = new FakeScheduler(true);
+        CountingFleet fleet = new CountingFleet();
+        SignWallService service = new SignWallService(
+                Logger.getAnonymousLogger(),
+                store,
+                noopPlatform(),
+                scheduler
+        );
+
+        service.start(defaultConfig(true), fleet, false);
+        assertEquals(1, fleet.listeners.size(), "Fallback AeroFleetService listener should subscribe");
+        assertTrue(service.isEventDriven());
+
+        // Simulate Aero pushing a snapshot update without waiting for the 15s fallback timer
+        FleetServerSnapshot member = new FleetServerSnapshot(
+                "s1", "bw-1", "running", "paper", "running", 4, 16,
+                "g1", "bedwars", true, "bw-1", null, "LOBBY"
+        );
+        FleetGroupSnapshot group = new FleetGroupSnapshot(
+                "g1", "bedwars", "ACTIVE", 4, 16, 1, "online",
+                Collections.singletonList(member)
+        );
+        fleet.emitSnapshot(new FleetSnapshot(
+                Collections.singletonList(member),
+                Collections.singletonList(group),
+                5000L
+        ));
+
+        assertEquals("s1", sign.assignedServerId());
+        assertEquals("online", sign.wallState());
+        assertEquals(0, fleet.refreshCalls.get(), "Event-driven repaint must never call fleet.refresh()");
+
+        service.shutdown();
+        assertEquals(0, fleet.listeners.size(), "shutdown() must detach AeroFleetService listener");
+        assertFalse(service.isTasksRunning());
+    }
+
+    @Test
+    void defaultConfigUsesSlowFallbackTimerAndEnablesVipJoinFullAndClickFeedback() {
+        SignsConfig parsed = SignsConfig.from(new YamlConfiguration());
+        assertEquals(SignsConfig.DEFAULT_FLEET_FALLBACK_POLL_MS, parsed.fleetPollMs());
+        assertTrue(parsed.fleetPollMs() >= 10_000L, "Fallback safety timer should be slow (10s-15s)");
+        assertTrue(parsed.vipJoinFull());
+        assertTrue(parsed.clickFeedback().enabled());
+        assertTrue(parsed.clickFeedback().actionBarEnabled());
+        assertTrue(parsed.clickFeedback().soundEnabled());
+    }
+
+    @Test
+    void vipJoinFullAllowsFullSignsOnlyAndNeverBypassesDrainingIngameOrOffline() {
+        SignStore store = new SignStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        FakeScheduler scheduler = new FakeScheduler(true);
+        CountingFleet fleet = new CountingFleet();
+        fleet.connectResult = true;
+        RecordingPlatform platform = new RecordingPlatform();
+        SignWallService service = new SignWallService(
+                Logger.getAnonymousLogger(),
+                store,
+                platform,
+                scheduler
+        );
+        service.start(configWithVip(true, ClickFeedbackConfig.defaults()), fleet, true);
+
+        ManagedSign fullSign = new ManagedSign("lobby", 1, 64, 1, "bedwars", null);
+        fullSign.assign("s1", "bw-1", "bw-1", 16, 16, false, null, "LOBBY", "full");
+
+        // Regular player without aelion.signs.join-full is blocked on FULL sign
+        UUID regularId = UUID.randomUUID();
+        assertEquals(SignClickOutcome.FULL, service.handleClick(regularId, false, fullSign, 1000L));
+        assertEquals(0, fleet.connectCalls.get());
+
+        // VIP player WITH aelion.signs.join-full connects through FULL sign!
+        UUID vipId = UUID.randomUUID();
+        assertEquals(SignClickOutcome.CONNECTING_VIP, service.handleClick(vipId, true, fullSign, 2000L));
+        assertEquals(1, fleet.connectCalls.get());
+        assertEquals("bw-1", fleet.lastConnectedProxy);
+
+        // Cooldown triggers immediately on rapid second click
+        assertEquals(SignClickOutcome.COOLDOWN, service.handleClick(vipId, true, fullSign, 2200L));
+        assertEquals(1, fleet.connectCalls.get());
+
+        // VIP MUST NOT bypass DRAINING, INGAME, or OFFLINE servers
+        ManagedSign drainingSign = new ManagedSign("lobby", 2, 64, 1, "bedwars", null);
+        drainingSign.assign("s2", "bw-2", "bw-2", 4, 16, false, null, "DRAINING", "draining");
+        assertEquals(SignClickOutcome.DRAINING, service.handleClick(UUID.randomUUID(), true, drainingSign, 3000L));
+
+        ManagedSign ingameSign = new ManagedSign("lobby", 3, 64, 1, "bedwars", null);
+        ingameSign.assign("s3", "bw-3", "bw-3", 12, 16, false, null, "INGAME", "ingame");
+        assertEquals(SignClickOutcome.INGAME, service.handleClick(UUID.randomUUID(), true, ingameSign, 3000L));
+
+        ManagedSign offlineSign = new ManagedSign("lobby", 4, 64, 1, "bedwars", null);
+        offlineSign.assign("s4", "bw-4", "bw-4", 0, 16, false, null, "OFFLINE", "offline");
+        assertEquals(SignClickOutcome.DENIED, service.handleClick(UUID.randomUUID(), true, offlineSign, 3000L));
+        assertEquals(1, fleet.connectCalls.get(), "VIP must never connect to draining/ingame/offline servers");
+
+        // When vip-join-full: false in config, even VIPs are blocked on FULL signs
+        service.start(configWithVip(false, ClickFeedbackConfig.defaults()), fleet, true);
+        assertEquals(SignClickOutcome.FULL, service.handleClick(UUID.randomUUID(), true, fullSign, 4000L));
+        assertEquals(1, fleet.connectCalls.get());
+    }
+
+    @Test
+    void clickFeedbackDispatchesFormattedActionBarAndSoundAndRespectsDisabledFlag() {
+        SignStore store = new SignStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        FakeScheduler scheduler = new FakeScheduler(true);
+        CountingFleet fleet = new CountingFleet();
+        fleet.connectResult = true;
+        RecordingPlatform platform = new RecordingPlatform();
+        SignWallService service = new SignWallService(
+                Logger.getAnonymousLogger(),
+                store,
+                platform,
+                scheduler
+        );
+        service.start(configWithVip(true, ClickFeedbackConfig.defaults()), fleet, true);
+
+        ManagedSign fullSign = new ManagedSign("lobby", 1, 64, 1, "bedwars", null);
+        fullSign.assign("s1", "bw-1", "BedWars-1", 16, 16, false, null, "LOBBY", "full");
+
+        Player regularPlayer = fakePlayer(UUID.randomUUID(), false);
+        assertEquals(SignClickOutcome.FULL, service.handlePlayerClick(regularPlayer, fullSign));
+        assertEquals(1, platform.actionBars.size());
+        assertTrue(platform.actionBars.get(0).contains("BedWars-1"));
+        assertTrue(platform.actionBars.get(0).contains("16/16"));
+        assertEquals(1, platform.sounds.size());
+        assertEquals("ENTITY_VILLAGER_NO", platform.sounds.get(0));
+
+        Player vipPlayer = fakePlayer(UUID.randomUUID(), true);
+        assertEquals(SignClickOutcome.CONNECTING_VIP, service.handlePlayerClick(vipPlayer, fullSign));
+        assertEquals(2, platform.actionBars.size());
+        assertTrue(platform.actionBars.get(1).contains("VIP"));
+        assertTrue(platform.actionBars.get(1).contains("BedWars-1"));
+        assertEquals("ENTITY_EXPERIENCE_ORB_PICKUP", platform.sounds.get(1));
+
+        // Disabled feedback must send nothing while still connecting cleanly
+        ClickFeedbackConfig silent = new ClickFeedbackConfig(
+                false, true, true, null, null, null, null, null, null, null
+        );
+        service.start(configWithVip(true, silent), fleet, true);
+        Player vip2 = fakePlayer(UUID.randomUUID(), true);
+        assertEquals(SignClickOutcome.CONNECTING_VIP, service.handlePlayerClick(vip2, fullSign));
+        assertEquals(2, platform.actionBars.size(), "Silent click feedback must not send ActionBar");
+        assertEquals(2, platform.sounds.size(), "Silent click feedback must not play Sound");
+    }
+
+    private static SignsConfig configWithVip(boolean vipJoinFull, ClickFeedbackConfig feedback) {
+        AnimationConfig anim = new AnimationConfig(50L, AnimationSyncMode.GLOBAL, false, 32.0);
+        ForcefieldConfig ff = new ForcefieldConfig(
+                false, ForcefieldShape.SPHERE, 1.0, 2.0, 0.0, 0.8, 0.25, 5L, 250L,
+                "aelion.signs.forcefield.bypass", EnumSet.allOf(SignLayoutState.class),
+                false, "CRIT", 3, false, "ENTITY_PLAYER_ATTACK_KNOCKBACK", 0.4f, 1.2f
+        );
+        return new SignsConfig(
+                true,
+                SignsConfig.DEFAULT_FLEET_FALLBACK_POLL_MS,
+                false,
+                vipJoinFull,
+                feedback,
+                anim,
+                ff,
+                new EnumMap<SignLayoutState, SignLayoutsHolder>(SignLayoutState.class),
+                new HashMap<String, java.util.Map<SignLayoutState, SignLayoutsHolder>>(),
+                MemberFilterSpec.empty(),
+                new HashMap<String, MemberFilterSpec>(),
+                Collections.<String, java.util.Map<SignLayoutState, SignLayoutsHolder>>emptyMap(),
+                Collections.<String, String>emptyMap()
+        );
+    }
+
+    private static Player fakePlayer(final UUID uuid, final boolean vipJoinFull) {
+        return (Player) Proxy.newProxyInstance(
+                Player.class.getClassLoader(),
+                new Class<?>[]{Player.class},
+                new InvocationHandler() {
+                    @Override
+                    public Object invoke(Object proxy, Method method, Object[] args) {
+                        if ("getUniqueId".equals(method.getName())) {
+                            return uuid;
+                        }
+                        if ("hasPermission".equals(method.getName()) && args != null && args.length == 1) {
+                            return Boolean.valueOf(vipJoinFull && SignWallService.PERMISSION_JOIN_FULL.equals(args[0]));
+                        }
+                        return null;
+                    }
+                }
+        );
+    }
+
+    private static final class RecordingPlatform implements SignsPlatform {
+        final List<String> actionBars = new ArrayList<String>();
+        final List<String> sounds = new ArrayList<String>();
+
+        @Override
+        public void setBehindBlock(Block signBlock, Material material) {
+        }
+
+        @Override
+        public Block getTargetBlock(Player player, int maxDistance) {
+            return null;
+        }
+
+        @Override
+        public boolean writeSignLines(Block signBlock, String[] lines) {
+            return true;
+        }
+
+        @Override
+        public void sendActionBar(Player player, String message) {
+            actionBars.add(message);
+        }
+
+        @Override
+        public void playSound(Player player, String soundName, float volume, float pitch) {
+            sounds.add(soundName);
+        }
+    }
+
     private static SignsConfig defaultConfig(boolean enabled) {
         AnimationConfig anim = new AnimationConfig(50L, AnimationSyncMode.GLOBAL, false, 32.0);
         ForcefieldConfig ff = new ForcefieldConfig(
@@ -298,6 +528,16 @@ class SignWallServiceTest {
     private static final class CountingFleet implements AeroFleetService {
         final AtomicInteger refreshCalls = new AtomicInteger();
         final AtomicInteger listGroupsCalls = new AtomicInteger();
+        final AtomicInteger connectCalls = new AtomicInteger();
+        final List<Consumer<FleetSnapshot>> listeners = new ArrayList<Consumer<FleetSnapshot>>();
+        boolean connectResult;
+        String lastConnectedProxy;
+
+        void emitSnapshot(FleetSnapshot snapshot) {
+            for (Consumer<FleetSnapshot> listener : new ArrayList<Consumer<FleetSnapshot>>(listeners)) {
+                listener.accept(snapshot);
+            }
+        }
 
         @Override
         public boolean isConfigured() {
@@ -321,8 +561,22 @@ class SignWallServiceTest {
         }
 
         @Override
+        public void addFleetListener(Consumer<FleetSnapshot> listener) {
+            if (listener != null) {
+                listeners.add(listener);
+            }
+        }
+
+        @Override
+        public void removeFleetListener(Consumer<FleetSnapshot> listener) {
+            listeners.remove(listener);
+        }
+
+        @Override
         public boolean connectPlayer(UUID playerId, String proxyServerName) {
-            return false;
+            connectCalls.incrementAndGet();
+            lastConnectedProxy = proxyServerName;
+            return connectResult;
         }
 
         @Override

@@ -23,6 +23,7 @@ public final class ManagedSign {
     private int assignedMax;
     private boolean assignedJoinable;
     private String assignedMotd;
+    private String assignedCustomState;
     private String wallState = "searching";
 
     public ManagedSign(String world, int x, int y, int z, String targetGroup, String templateFilter) {
@@ -100,6 +101,7 @@ public final class ManagedSign {
                 assignedMax,
                 assignedJoinable,
                 assignedMotd,
+                assignedCustomState,
                 wallState
         );
         return copy;
@@ -148,6 +150,10 @@ public final class ManagedSign {
         return assignedMotd;
     }
 
+    public String assignedCustomState() {
+        return assignedCustomState;
+    }
+
     public String wallState() {
         return wallState;
     }
@@ -160,6 +166,7 @@ public final class ManagedSign {
         this.assignedMax = 0;
         this.assignedJoinable = false;
         this.assignedMotd = null;
+        this.assignedCustomState = null;
         this.wallState = "searching";
     }
 
@@ -173,6 +180,20 @@ public final class ManagedSign {
             String motd,
             String wallState
     ) {
+        assign(serverId, proxyName, displayName, online, max, joinable, motd, null, wallState);
+    }
+
+    public void assign(
+            String serverId,
+            String proxyName,
+            String displayName,
+            int online,
+            int max,
+            boolean joinable,
+            String motd,
+            String customState,
+            String wallState
+    ) {
         this.assignedServerId = serverId;
         this.assignedProxyName = proxyName;
         this.assignedDisplayName = displayName;
@@ -180,6 +201,7 @@ public final class ManagedSign {
         this.assignedMax = max;
         this.assignedJoinable = joinable;
         this.assignedMotd = motd;
+        this.assignedCustomState = Strings.isBlank(customState) ? null : customState.trim();
         this.wallState = wallState;
     }
 

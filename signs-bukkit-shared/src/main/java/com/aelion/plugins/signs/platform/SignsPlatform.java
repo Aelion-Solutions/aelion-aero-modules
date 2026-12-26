@@ -1,8 +1,11 @@
 package com.aelion.plugins.signs.platform;
 
 import com.aelion.plugins.signs.util.ColorMessages;
+import com.aelion.plugins.signs.util.Strings;
+import java.util.Locale;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Sign;
@@ -67,5 +70,123 @@ public interface SignsPlatform {
      */
     default void sendActionBar(Player player, String message) {
         sendMessage(player, message);
+    }
+
+    /**
+     * Play a sound safely for a single player across Bukkit/Paper 1.8–26.x without crashing on
+     * missing or renamed sound keys.
+     */
+    default void playSound(Player player, String soundName, float volume, float pitch) {
+        if (player == null || Strings.isBlank(soundName) || volume <= 0.0f) {
+            return;
+        }
+        Sound resolved = resolveLegacySoundEnum(soundName);
+        if (resolved != null) {
+            try {
+                player.playSound(player.getLocation(), resolved, volume, pitch);
+            } catch (RuntimeException | LinkageError ignored) {
+                // Ignore version mismatch
+            }
+        }
+    }
+
+    /**
+     * Play a sound safely at a world location across Bukkit/Paper 1.8–26.x.
+     */
+    default void playSound(Location location, String soundName, float volume, float pitch) {
+        if (location == null || location.getWorld() == null || Strings.isBlank(soundName) || volume <= 0.0f) {
+            return;
+        }
+        Sound resolved = resolveLegacySoundEnum(soundName);
+        if (resolved != null) {
+            try {
+                location.getWorld().playSound(location, resolved, volume, pitch);
+            } catch (RuntimeException | LinkageError ignored) {
+                // Ignore version mismatch
+            }
+        }
+    }
+
+    /**
+     * Best-effort lookup of {@link Sound} enum values for 1.8–1.20 bands, including common
+     * modern-to-1.8 legacy enum aliases.
+     */
+    static Sound resolveLegacySoundEnum(String rawName) {
+        if (Strings.isBlank(rawName)) {
+            return null;
+        }
+        String upper = rawName.trim().toUpperCase(Locale.ROOT).replace('.', '_');
+        if (upper.startsWith("MINECRAFT:")) {
+            upper = upper.substring("MINECRAFT:".length());
+        }
+        Sound direct = trySoundValueOf(upper);
+        if (direct != null) {
+            return direct;
+        }
+        String alias = modernToLegacySoundAlias(upper);
+        return alias == null ? null : trySoundValueOf(alias);
+    }
+
+    static Sound trySoundValueOf(String name) {
+        if (Strings.isBlank(name)) {
+            return null;
+        }
+        try {
+            return Sound.valueOf(name);
+        } catch (IllegalArgumentException | LinkageError | SecurityException ignored) {
+            return null;
+        }
+    }
+
+    static String modernToLegacySoundAlias(String upper) {
+        if ("ENTITY_EXPERIENCE_ORB_PICKUP".equals(upper)) {
+            return "ORB_PICKUP";
+        }
+        if ("ENTITY_VILLAGER_NO".equals(upper)) {
+            return "VILLAGER_NO";
+        }
+        if ("UI_BUTTON_CLICK".equals(upper)) {
+            return "CLICK";
+        }
+        if ("ENTITY_PLAYER_ATTACK_KNOCKBACK".equals(upper)) {
+            return "HURT_FLESH";
+        }
+        if ("BLOCK_NOTE_BLOCK_PLING".equals(upper)) {
+            return "NOTE_PLING";
+        }
+        if ("BLOCK_NOTE_BLOCK_BASS".equals(upper)) {
+            return "NOTE_BASS";
+        }
+        return null;
+    }
+
+    static String toNamespacedSoundKey(String rawName) {
+        if (Strings.isBlank(rawName)) {
+            return null;
+        }
+        String trimmed = rawName.trim().toLowerCase(Locale.ROOT);
+        if (trimmed.contains(":") || trimmed.contains(".")) {
+            return trimmed;
+        }
+        // Convert modern Bukkit enum style (ENTITY_EXPERIENCE_ORB_PICKUP -> entity.experience_orb.pickup)
+        if ("entity_experience_orb_pickup".equals(trimmed)) {
+            return "minecraft:entity.experience_orb.pickup";
+        }
+        if ("entity_villager_no".equals(trimmed)) {
+            return "minecraft:entity.villager.no";
+        }
+        if ("ui_button_click".equals(trimmed)) {
+            return "minecraft:ui.button.click";
+        }
+        if ("entity_player_attack_knockback".equals(trimmed)) {
+            return "minecraft:entity.player.attack.knockback";
+        }
+        if ("block_note_block_pling".equals(trimmed)) {
+            return "minecraft:block.note_block.pling";
+        }
+        if ("block_note_block_bass".equals(trimmed)) {
+            return "minecraft:block.note_block.bass";
+        }
+        return "minecraft:" + trimmed.replace('_', '.');
     }
 }

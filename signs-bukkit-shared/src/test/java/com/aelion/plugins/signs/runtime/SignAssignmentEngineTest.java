@@ -159,6 +159,57 @@ class SignAssignmentEngineTest {
         assertEquals("searching", bottom.wallState());
     }
 
+    @Test
+    void customStateMapsIngameStartingMaintenanceEndingAndOfflineWithoutMotdHacks() {
+        FleetServerSnapshot ingame = serverWithState("s1", "bw-1", "running", "running", 8, 16, false, null, "INGAME");
+        FleetServerSnapshot ending = serverWithState("s2", "bw-2", "running", "running", 4, 16, false, null, "ENDING");
+        FleetServerSnapshot starting = serverWithState("s3", "bw-3", "running", "running", 6, 16, true, null, "STARTING");
+        FleetServerSnapshot maintenance = serverWithState("s4", "bw-4", "running", "running", 0, 16, false, null, "MAINTENANCE");
+        FleetServerSnapshot drainingCustom = serverWithState("s5", "bw-5", "running", "running", 2, 16, false, null, "DRAINING");
+        FleetServerSnapshot drainingStatus = serverWithState("s6", "bw-6", "draining", "running", 2, 16, false, null, null);
+        FleetServerSnapshot offlineCustom = serverWithState("s7", "bw-7", "running", "running", 0, 16, false, null, "OFFLINE");
+        FleetServerSnapshot lobbyEmpty = serverWithState("s8", "bw-8", "running", "running", 0, 16, true, null, "LOBBY");
+        FleetServerSnapshot waitingOnline = serverWithState("s9", "bw-9", "running", "running", 5, 16, true, null, "WAITING");
+        FleetServerSnapshot stoppedWithStaleCustom = serverWithState("s10", "bw-10", "stopped", "stopped", 0, 16, false, null, "LOBBY");
+
+        assertEquals(SignLayoutState.INGAME, SignAssignmentEngine.deriveMemberState(ingame));
+        assertEquals(SignLayoutState.INGAME, SignAssignmentEngine.deriveMemberState(ending));
+        assertEquals(SignLayoutState.STARTING, SignAssignmentEngine.deriveMemberState(starting));
+        assertEquals(SignLayoutState.DRAINING, SignAssignmentEngine.deriveMemberState(maintenance));
+        assertEquals(SignLayoutState.DRAINING, SignAssignmentEngine.deriveMemberState(drainingCustom));
+        assertEquals(SignLayoutState.DRAINING, SignAssignmentEngine.deriveMemberState(drainingStatus));
+        assertEquals(SignLayoutState.OFFLINE, SignAssignmentEngine.deriveMemberState(offlineCustom));
+        assertEquals(SignLayoutState.EMPTY, SignAssignmentEngine.deriveMemberState(lobbyEmpty));
+        assertEquals(SignLayoutState.ONLINE, SignAssignmentEngine.deriveMemberState(waitingOnline));
+        assertEquals(SignLayoutState.OFFLINE, SignAssignmentEngine.deriveMemberState(stoppedWithStaleCustom),
+                "Offline liveStatus must win over stale customState");
+
+        // End-to-end assignment stores customState and transitions wallState immediately
+        ManagedSign sign = new ManagedSign("world", 0, 64, 0, "bedwars", null);
+        engine(emptyConfig(false)).reassign(Collections.singletonList(sign), Collections.singletonList(group("bedwars", "online", ingame)));
+        assertEquals("s1", sign.assignedServerId());
+        assertEquals("ingame", sign.wallState());
+        assertEquals("INGAME", sign.assignedCustomState());
+    }
+
+    @Test
+    void customStatePredicateFiltersMembersCleanly() {
+        FleetServerSnapshot lobby = serverWithState("s1", "bw-1", "running", "running", 2, 16, true, null, "LOBBY");
+        FleetServerSnapshot ingame = serverWithState("s2", "bw-2", "running", "running", 8, 16, false, null, "INGAME");
+        FleetGroupSnapshot group = group("bedwars", "online", lobby, ingame);
+        ManagedSign sign = new ManagedSign("world", 0, 64, 0, "bedwars", null);
+
+        MemberFilterSpec onlyLobby = new MemberFilterSpec(
+                Collections.singletonList(MemberPredicate.customState(Arrays.asList("LOBBY", "WAITING"))),
+                Collections.<MemberPredicate>emptyList()
+        );
+
+        engine(configWithFilter(onlyLobby, true)).reassign(Collections.singletonList(sign), fleet(group));
+
+        assertEquals("s1", sign.assignedServerId());
+        assertEquals("online", sign.wallState());
+    }
+
     private static SignAssignmentEngine engine(SignsConfig config) {
         return new SignAssignmentEngine(config);
     }
@@ -213,8 +264,22 @@ class SignAssignmentEngineTest {
             boolean joinable,
             String motd
     ) {
+        return serverWithState(id, name, null, live, online, max, joinable, motd, null);
+    }
+
+    private static FleetServerSnapshot serverWithState(
+            String id,
+            String name,
+            String status,
+            String live,
+            int online,
+            int max,
+            boolean joinable,
+            String motd,
+            String customState
+    ) {
         return new FleetServerSnapshot(
-                id, name, null, null, live, online, max, "g1", "bedwars", joinable, name, motd
+                id, name, status, null, live, online, max, "g1", "bedwars", joinable, name, motd, customState
         );
     }
 

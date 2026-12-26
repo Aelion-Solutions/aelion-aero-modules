@@ -4,6 +4,7 @@ import com.aelion.plugins.signs.config.SignsConfig;
 import com.aelion.plugins.signs.model.ManagedSign;
 import com.aelion.plugins.signs.platform.SignsPlatform;
 import com.aelion.plugins.signs.runtime.SignWallService;
+import com.aelion.plugins.signs.runtime.SignWallVerifier;
 import com.aelion.plugins.signs.store.SignStore;
 import com.aelion.plugins.signs.util.Strings;
 import com.aelion.plugins.signs.wizard.SignWallWizard;
@@ -24,7 +25,7 @@ import org.bukkit.entity.Player;
 public final class SignsCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> ROOT_SUBCOMMANDS = Arrays.asList(
-            "create", "wizard", "layout", "layouts", "remove", "removeall", "cleanup", "reload", "debug"
+            "create", "wizard", "layout", "layouts", "remove", "removeall", "cleanup", "verify", "reload", "debug"
     );
 
     private static final List<String> WIZARD_CONTROL_SUBCOMMANDS = Arrays.asList(
@@ -59,7 +60,7 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 0) {
             platform.sendMessage(sender,
-                    "&e/" + label + " create <group> [filter] [layout=<name>] &7| wizard <group> [layout] | layout <name> | layouts | remove | removeall | cleanup [world] | reload | debug [group]");
+                    "&e/" + label + " create <group> [filter] [layout=<name>] &7| wizard <group> [layout] | layout <name> | layouts | remove | removeall | cleanup [world] | verify [--prune] | reload | debug [group]");
             return true;
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
@@ -80,6 +81,8 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
             platform.sendMessage(sender, "&aRemoved &f" + n + " &asigns");
         } else if ("cleanup".equals(sub)) {
             cleanup(sender, args);
+        } else if ("verify".equals(sub)) {
+            verify(sender, label, args);
         } else if ("reload".equals(sub)) {
             reloadAction.run();
             platform.sendMessage(sender, "&aSigns config and store reloaded");
@@ -89,7 +92,7 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
                 platform.sendMessage(sender, line);
             }
         } else {
-            platform.sendMessage(sender, "&cUnknown subcommand. Use create|wizard|layout|layouts|remove|removeall|cleanup|reload|debug");
+            platform.sendMessage(sender, "&cUnknown subcommand. Use create|wizard|layout|layouts|remove|removeall|cleanup|verify|reload|debug");
         }
         return true;
     }
@@ -342,6 +345,20 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
         platform.sendMessage(sender, "&aRemoved &f" + n + " &asigns in &e" + world);
     }
 
+    private void verify(CommandSender sender, String label, String[] args) {
+        boolean prune = false;
+        for (int i = 1; i < args.length; i++) {
+            String arg = args[i];
+            if ("--prune".equalsIgnoreCase(arg) || "prune".equalsIgnoreCase(arg)) {
+                prune = true;
+            }
+        }
+        SignWallVerifier.Report report = wall.verify(prune);
+        for (String line : report.formatLines(label, prune)) {
+            platform.sendMessage(sender, line);
+        }
+    }
+
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (!sender.hasPermission("aelion.signs.admin")) {
@@ -386,6 +403,8 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
             }
         } else if ("layout".equals(sub) && args.length == 2) {
             return filterPrefix(wall.availableLayoutNames(), args[1]);
+        } else if ("verify".equals(sub) && args.length == 2) {
+            return filterPrefix(Arrays.asList("--prune"), args[1]);
         } else if ("debug".equals(sub) && args.length == 2) {
             return filterPrefix(wall.availableGroupNames(), args[1]);
         }

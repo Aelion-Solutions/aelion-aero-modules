@@ -6,9 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
@@ -18,6 +21,7 @@ import org.bukkit.block.data.type.WallHangingSign;
 import org.bukkit.block.data.type.WallSign;
 import org.bukkit.block.sign.Side;
 import org.bukkit.block.sign.SignSide;
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 
 class PaperSignsPlatformTest {
@@ -97,6 +101,32 @@ class PaperSignsPlatformTest {
         assertEquals("Arena-1", plain.serialize(written[1]));
         assertEquals("4/16", plain.serialize(written[2]));
         assertEquals("Click to join", plain.serialize(written[3]));
+    }
+
+    @Test
+    void playSoundResolvesNamespacedKeysSafelyWithoutThrowing() {
+        PaperSignsPlatform platform = new PaperSignsPlatform();
+        List<String> playedKeys = new ArrayList<>();
+        Location loc = new Location(null, 0, 64, 0);
+
+        Player player = proxy(Player.class, (p, m, a) -> {
+            if ("getLocation".equals(m.getName())) {
+                return loc;
+            }
+            if ("playSound".equals(m.getName()) && a != null && a.length == 4 && a[1] instanceof String key) {
+                playedKeys.add(key);
+                return null;
+            }
+            return null;
+        });
+
+        platform.playSound(player, "ENTITY_EXPERIENCE_ORB_PICKUP", 0.7f, 1.2f);
+        platform.playSound(player, "minecraft:ui.button.click", 0.5f, 0.8f);
+        platform.playSound(player, "", 0.5f, 1.0f);
+        platform.playSound(player, "ENTITY_VILLAGER_NO", 0.0f, 1.0f);
+        platform.playSound((Player) null, "ENTITY_VILLAGER_NO", 0.7f, 1.0f);
+
+        assertEquals(List.of("minecraft:entity.experience_orb.pickup", "minecraft:ui.button.click"), playedKeys);
     }
 
     private static Block blockWithData(BlockData data) {

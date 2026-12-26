@@ -1,6 +1,9 @@
 package com.aelion.plugins.signs.paper.v1_21;
 
 import com.aelion.plugins.signs.platform.BlockDataSignsPlatform;
+import com.aelion.plugins.signs.platform.SignsPlatform;
+import com.aelion.plugins.signs.util.Strings;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -86,5 +89,40 @@ public final class PaperSignsPlatform extends BlockDataSignsPlatform {
             return;
         }
         player.sendActionBar(PaperTextParser.parse(message));
+    }
+
+    @Override
+    public void playSound(Player player, String soundName, float volume, float pitch) {
+        if (player == null || Strings.isBlank(soundName) || volume <= 0.0f) {
+            return;
+        }
+        String key = SignsPlatform.toNamespacedSoundKey(soundName);
+        if (Strings.isBlank(key)) {
+            return;
+        }
+        try {
+            Location loc = player.getLocation();
+            if (loc != null) {
+                player.playSound(loc, key, volume, pitch);
+            }
+        } catch (RuntimeException ignored) {
+            // Invalid sound key on this server version
+        }
+    }
+
+    @Override
+    public void playSound(Location location, String soundName, float volume, float pitch) {
+        if (location == null || location.getWorld() == null || Strings.isBlank(soundName) || volume <= 0.0f) {
+            return;
+        }
+        String key = SignsPlatform.toNamespacedSoundKey(soundName);
+        if (Strings.isBlank(key)) {
+            return;
+        }
+        try {
+            location.getWorld().playSound(location, key, volume, pitch);
+        } catch (RuntimeException ignored) {
+            // Invalid sound key on this server version
+        }
     }
 }

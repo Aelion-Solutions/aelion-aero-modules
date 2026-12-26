@@ -4,6 +4,7 @@ import com.aelion.aero.api.AeroFleetService;
 import com.aelion.plugins.common.PluginsVersion;
 import com.aelion.plugins.signs.command.SignsCommand;
 import com.aelion.plugins.signs.config.SignsConfig;
+import com.aelion.plugins.signs.listener.AeroEventBridge;
 import com.aelion.plugins.signs.listener.SignInteractListener;
 import com.aelion.plugins.signs.platform.SignsPlatform;
 import com.aelion.plugins.signs.runtime.SignWallService;
@@ -24,6 +25,7 @@ public final class SignsBootstrap {
     private SignStore store;
     private SignWallService wall;
     private SignWallWizard wizard;
+    private AeroEventBridge aeroEvents;
     private AeroFleetService fleet;
 
     public SignsBootstrap(JavaPlugin plugin, SignsPlatform platform) {
@@ -56,7 +58,10 @@ public final class SignsBootstrap {
             return;
         }
 
-        wall.start(config, fleet);
+        aeroEvents = new AeroEventBridge(wall, plugin.getLogger());
+        aeroEvents.register(plugin);
+
+        wall.start(config, fleet, aeroEvents.isFleetEventRegistered());
         SignInteractListener interact = new SignInteractListener(store, wall, platform, wizard);
         plugin.getServer().getPluginManager().registerEvents(interact, plugin);
         interact.registerOpenSignGuard(plugin);
@@ -81,11 +86,15 @@ public final class SignsBootstrap {
     }
 
     public void disable() {
+        if (aeroEvents != null) {
+            aeroEvents.unregister();
+            aeroEvents = null;
+        }
         if (wizard != null) {
             wizard.shutdown();
         }
         if (wall != null) {
-            wall.stopTasks();
+            wall.shutdown();
         }
         if (store != null) {
             // Never create or overwrite an empty signs.yml on zero-sign game servers.
@@ -101,12 +110,13 @@ public final class SignsBootstrap {
         if (wizard != null) {
             wizard.shutdown();
         }
-        wall.stopTasks();
+        wall.shutdown();
         if (!config.enabled()) {
             plugin.getLogger().info("Aelion Signs is disabled in config.yml; tasks stopped.");
             return;
         }
-        wall.start(config, fleet);
+        boolean bukkitFleetEvents = aeroEvents != null && aeroEvents.isFleetEventRegistered();
+        wall.start(config, fleet, bukkitFleetEvents);
         if (!store.isEmpty()) {
             wall.reassignAndRender();
         }
