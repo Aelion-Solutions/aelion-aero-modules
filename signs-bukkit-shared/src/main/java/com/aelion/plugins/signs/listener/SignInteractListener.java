@@ -96,12 +96,7 @@ public final class SignInteractListener implements Listener {
         if (isOffHand(event)) {
             return;
         }
-        if (wall.isClickOnCooldown(player.getUniqueId(), System.currentTimeMillis())) {
-            return;
-        }
-        if (!wall.tryConnect(player, sign)) {
-            platform.sendMessage(player, "&cNo joinable server for &e" + sign.targetGroup());
-        }
+        wall.handlePlayerClick(player, sign);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

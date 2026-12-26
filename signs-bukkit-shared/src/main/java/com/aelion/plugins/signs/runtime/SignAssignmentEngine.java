@@ -8,6 +8,7 @@ import com.aelion.plugins.signs.config.SignLayoutState;
 import com.aelion.plugins.signs.config.SignsConfig;
 import com.aelion.plugins.signs.model.ManagedSign;
 import com.aelion.plugins.signs.util.Strings;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -26,6 +27,8 @@ import java.util.Set;
  */
 public final class SignAssignmentEngine {
 
+    private static final Method MEMBER_DRAINING_METHOD = findDrainingMethod();
+
     private final SignsConfig config;
 
     public SignAssignmentEngine(SignsConfig config) {
@@ -33,10 +36,16 @@ public final class SignAssignmentEngine {
     }
 
     public void reassign(Iterable<ManagedSign> signs, AeroFleetService fleet) {
+        reassign(signs, fleet == null ? Collections.<FleetGroupSnapshot>emptyList() : fleet.listGroups());
+    }
+
+    public void reassign(Iterable<ManagedSign> signs, List<FleetGroupSnapshot> groups) {
         Map<String, FleetGroupSnapshot> groupsByName = new HashMap<String, FleetGroupSnapshot>();
-        for (FleetGroupSnapshot group : fleet.listGroups()) {
-            if (group.name() != null) {
-                groupsByName.put(group.name().toLowerCase(Locale.ROOT), group);
+        if (groups != null) {
+            for (FleetGroupSnapshot group : groups) {
+                if (group != null && group.name() != null) {
+                    groupsByName.put(group.name().toLowerCase(Locale.ROOT), group);
+                }
             }
         }
 
@@ -124,6 +133,7 @@ public final class SignAssignmentEngine {
                 member.maxPlayers(),
                 member.joinable(),
                 member.motd(),
+                member.customState(),
                 state.configKey()
         );
     }
@@ -200,22 +210,33 @@ public final class SignAssignmentEngine {
     }
 
     static SignLayoutState deriveMemberState(FleetServerSnapshot member) {
-        String live = member.liveStatus() == null ? "" : member.liveStatus().trim().toUpperCase(Locale.ROOT);
+        String live = normalizeUpper(member.liveStatus());
+        if ("OFFLINE".equals(live) || "STOPPED".equals(live) || "STOPPING".equals(live) || "DEAD".equals(live)) {
+            return SignLayoutState.OFFLINE;
+        }
+        String provisioned = normalizeUpper(member.status());
+        if ("DRAINING".equals(live) || "DRAIN".equals(live) || "MAINTENANCE".equals(live)
+                || "DRAINING".equals(provisioned) || "DRAIN".equals(provisioned) || "MAINTENANCE".equals(provisioned)
+                || isMemberDrainingFlag(member)) {
+            return SignLayoutState.DRAINING;
+        }
         if ("STARTING".equals(live) || "PROVISIONING".equals(live) || "RESTARTING".equals(live)) {
             return SignLayoutState.STARTING;
-        }
-        if ("DRAINING".equals(live) || "DRAIN".equals(live) || "MAINTENANCE".equals(live)) {
-            return SignLayoutState.DRAINING;
         }
         if ("INGAME".equals(live) || "IN_GAME".equals(live) || "IN-GAME".equals(live) || "PLAYING".equals(live)) {
             return SignLayoutState.INGAME;
         }
-        if ("OFFLINE".equals(live) || "STOPPED".equals(live) || "STOPPING".equals(live) || "DEAD".equals(live)) {
-            return SignLayoutState.OFFLINE;
-        }
         if (!"RUNNING".equals(live)) {
             return SignLayoutState.SEARCHING;
         }
+
+        // Aero v0.6.69+ plugin-reported custom game state takes direct precedence over player counts
+        // so minigame/maintenance servers transition immediately without MOTD regex hacks.
+        SignLayoutState fromCustom = mapCustomState(member.customState());
+        if (fromCustom != null) {
+            return fromCustom;
+        }
+
         if (member.currentPlayers() <= 0) {
             return SignLayoutState.EMPTY;
         }
@@ -224,6 +245,62 @@ public final class SignAssignmentEngine {
             return SignLayoutState.FULL;
         }
         return SignLayoutState.ONLINE;
+    }
+
+    static SignLayoutState mapCustomState(String rawCustomState) {
+        String custom = normalizeUpper(rawCustomState);
+        if (custom.isEmpty()) {
+            return null;
+        }
+        if ("OFFLINE".equals(custom) || "STOPPED".equals(custom) || "STOPPING".equals(custom)
+                || "SHUTDOWN".equals(custom) || "DEAD".equals(custom)) {
+            return SignLayoutState.OFFLINE;
+        }
+        if ("DRAINING".equals(custom) || "DRAIN".equals(custom) || "MAINTENANCE".equals(custom)) {
+            return SignLayoutState.DRAINING;
+        }
+        if ("INGAME".equals(custom) || "IN_GAME".equals(custom) || "IN-GAME".equals(custom)
+                || "PLAYING".equals(custom) || "ENDING".equals(custom)
+                || "POSTGAME".equals(custom) || "POST_GAME".equals(custom)) {
+            return SignLayoutState.INGAME;
+        }
+        if ("STARTING".equals(custom) || "PROVISIONING".equals(custom) || "RESTARTING".equals(custom)
+                || "LOADING".equals(custom) || "COUNTDOWN".equals(custom)) {
+            return SignLayoutState.STARTING;
+        }
+        if ("FULL".equals(custom)) {
+            return SignLayoutState.FULL;
+        }
+        // LOBBY / WAITING / READY / OPEN / other non-blocking labels fall through to player occupancy.
+        return null;
+    }
+
+    private static String normalizeUpper(String raw) {
+        return raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private static Method findDrainingMethod() {
+        try {
+            return FleetServerSnapshot.class.getMethod("draining");
+        } catch (NoSuchMethodException ignored) {
+            // Optional forward-compat getter
+        }
+        try {
+            return FleetServerSnapshot.class.getMethod("isDraining");
+        } catch (NoSuchMethodException ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isMemberDrainingFlag(FleetServerSnapshot member) {
+        if (MEMBER_DRAINING_METHOD == null || member == null) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(MEMBER_DRAINING_METHOD.invoke(member));
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return false;
+        }
     }
 
     private SignLayoutState deriveIdleState(

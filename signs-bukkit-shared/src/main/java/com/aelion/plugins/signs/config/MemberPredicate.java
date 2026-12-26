@@ -21,6 +21,7 @@ public final class MemberPredicate {
         NAME_CONTAINS,
         NAME_MATCHES,
         LIVE_STATUS,
+        CUSTOM_STATE,
         PLAYERS_MIN,
         PLAYERS_MAX,
         JOINABLE,
@@ -77,6 +78,15 @@ public final class MemberPredicate {
                 }
                 return false;
             }
+            case CUSTOM_STATE: {
+                String state = member.customState() == null ? "" : member.customState().trim().toLowerCase(Locale.ROOT);
+                for (String allowed : stringList) {
+                    if (state.equals(allowed)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
             case PLAYERS_MIN:
                 return member.currentPlayers() >= intValue;
             case PLAYERS_MAX:
@@ -114,6 +124,8 @@ public final class MemberPredicate {
                 return "name-matches=" + stringValue;
             case LIVE_STATUS:
                 return "live-status=" + stringList;
+            case CUSTOM_STATE:
+                return "custom-state=" + stringList;
             case PLAYERS_MIN:
                 return "players-min=" + intValue;
             case PLAYERS_MAX:
@@ -138,16 +150,24 @@ public final class MemberPredicate {
     }
 
     public static MemberPredicate liveStatus(List<String> statuses) {
+        return listPredicate(Kind.LIVE_STATUS, statuses);
+    }
+
+    public static MemberPredicate customState(List<String> states) {
+        return listPredicate(Kind.CUSTOM_STATE, states);
+    }
+
+    private static MemberPredicate listPredicate(Kind kind, List<String> items) {
         List<String> normalized = new ArrayList<String>();
-        if (statuses != null) {
-            for (String s : statuses) {
+        if (items != null) {
+            for (String s : items) {
                 if (!Strings.isBlank(s)) {
                     normalized.add(s.trim().toLowerCase(Locale.ROOT));
                 }
             }
         }
         return new MemberPredicate(
-                Kind.LIVE_STATUS,
+                kind,
                 null,
                 Collections.unmodifiableList(normalized),
                 0,
@@ -194,16 +214,10 @@ public final class MemberPredicate {
             return nameMatches(String.valueOf(map.get("name-matches")));
         }
         if (map.containsKey("live-status")) {
-            Object v = map.get("live-status");
-            List<String> list = new ArrayList<String>();
-            if (v instanceof List) {
-                for (Object o : (List<?>) v) {
-                    list.add(String.valueOf(o));
-                }
-            } else if (v != null) {
-                list.add(String.valueOf(v));
-            }
-            return liveStatus(list);
+            return liveStatus(readStringList(map.get("live-status")));
+        }
+        if (map.containsKey("custom-state")) {
+            return customState(readStringList(map.get("custom-state")));
         }
         if (map.containsKey("players-min")) {
             return playersMin(toInt(map.get("players-min"), 0));
@@ -221,6 +235,18 @@ public final class MemberPredicate {
             return motdMatches(String.valueOf(map.get("motd-matches")));
         }
         return null;
+    }
+
+    private static List<String> readStringList(Object v) {
+        List<String> list = new ArrayList<String>();
+        if (v instanceof List) {
+            for (Object o : (List<?>) v) {
+                list.add(String.valueOf(o));
+            }
+        } else if (v != null) {
+            list.add(String.valueOf(v));
+        }
+        return list;
     }
 
     private static Pattern compile(String regex) {

@@ -225,6 +225,8 @@ public final class SignRenderer {
         values.put("online", String.valueOf(managed.assignedOnline()));
         values.put("max", String.valueOf(managed.assignedMax()));
         values.put("status", state.configKey());
+        values.put("state", managed.assignedCustomState() == null ? state.configKey() : managed.assignedCustomState());
+        values.put("custom_state", managed.assignedCustomState() == null ? "" : managed.assignedCustomState());
         values.put("motd", managed.assignedMotd() == null ? "" : managed.assignedMotd());
         values.put("layout", managed.layoutName() == null ? SignsConfig.DEFAULT_LAYOUT : managed.layoutName());
 

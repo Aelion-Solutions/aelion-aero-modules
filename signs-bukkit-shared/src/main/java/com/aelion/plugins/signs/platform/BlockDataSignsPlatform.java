@@ -46,6 +46,9 @@ public class BlockDataSignsPlatform implements SignsPlatform {
     private static final Method TEXT_COMPONENT_FROM_LEGACY;
     private static final Method SPIGOT_SEND_ACTIONBAR;
 
+    private static final Method PLAYER_PLAY_SOUND_STRING;
+    private static final Method WORLD_PLAY_SOUND_STRING;
+
     static {
         Method getSide = null;
         Method sideSetLine = null;
@@ -156,6 +159,21 @@ public class BlockDataSignsPlatform implements SignsPlatform {
         CHAT_MESSAGE_TYPE_ACTION_BAR = actionBarType;
         TEXT_COMPONENT_FROM_LEGACY = fromLegacy;
         SPIGOT_SEND_ACTIONBAR = sendActionBar;
+
+        Method playerPlaySoundStr = null;
+        Method worldPlaySoundStr = null;
+        try {
+            playerPlaySoundStr = Player.class.getMethod("playSound", Location.class, String.class, float.class, float.class);
+        } catch (ReflectiveOperationException ignored) {
+            // Unavailable on pre-1.9 API
+        }
+        try {
+            worldPlaySoundStr = World.class.getMethod("playSound", Location.class, String.class, float.class, float.class);
+        } catch (ReflectiveOperationException ignored) {
+            // Unavailable on pre-1.9 API
+        }
+        PLAYER_PLAY_SOUND_STRING = playerPlaySoundStr;
+        WORLD_PLAY_SOUND_STRING = worldPlaySoundStr;
     }
 
     @Override
@@ -341,5 +359,69 @@ public class BlockDataSignsPlatform implements SignsPlatform {
             }
         }
         ColorMessages.send(player, message);
+    }
+
+    @Override
+    public void playSound(Player player, String soundName, float volume, float pitch) {
+        if (player == null || Strings.isBlank(soundName) || volume <= 0.0f) {
+            return;
+        }
+        org.bukkit.Sound resolved = SignsPlatform.resolveLegacySoundEnum(soundName);
+        if (resolved != null) {
+            try {
+                player.playSound(player.getLocation(), resolved, volume, pitch);
+                return;
+            } catch (RuntimeException | LinkageError ignored) {
+                // Fall through to namespaced string key
+            }
+        }
+        if (PLAYER_PLAY_SOUND_STRING != null) {
+            String key = SignsPlatform.toNamespacedSoundKey(soundName);
+            if (!Strings.isBlank(key)) {
+                try {
+                    PLAYER_PLAY_SOUND_STRING.invoke(
+                            player,
+                            player.getLocation(),
+                            key,
+                            Float.valueOf(volume),
+                            Float.valueOf(pitch)
+                    );
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                    // Sound unavailable on this server band
+                }
+            }
+        }
+    }
+
+    @Override
+    public void playSound(Location location, String soundName, float volume, float pitch) {
+        if (location == null || location.getWorld() == null || Strings.isBlank(soundName) || volume <= 0.0f) {
+            return;
+        }
+        org.bukkit.Sound resolved = SignsPlatform.resolveLegacySoundEnum(soundName);
+        if (resolved != null) {
+            try {
+                location.getWorld().playSound(location, resolved, volume, pitch);
+                return;
+            } catch (RuntimeException | LinkageError ignored) {
+                // Fall through to namespaced string key
+            }
+        }
+        if (WORLD_PLAY_SOUND_STRING != null) {
+            String key = SignsPlatform.toNamespacedSoundKey(soundName);
+            if (!Strings.isBlank(key)) {
+                try {
+                    WORLD_PLAY_SOUND_STRING.invoke(
+                            location.getWorld(),
+                            location,
+                            key,
+                            Float.valueOf(volume),
+                            Float.valueOf(pitch)
+                    );
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                    // Sound unavailable on this server band
+                }
+            }
+        }
     }
 }

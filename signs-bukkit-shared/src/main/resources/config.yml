@@ -4,9 +4,53 @@
 # alongside legacy &/§ color codes seamlessly.
 
 enabled: true
-# How often to read Aero's cached fleet snapshot and refresh sign assignments (milliseconds)
-fleet-poll-ms: 2000
+# Slow fallback safety timer (milliseconds). Live updates arrive immediately via AeroFleetUpdateEvent
+# (and AeroDrainEvent) whenever Aero receives a changed fleet snapshot; this timer only runs while
+# at least one sign is registered.
+fleet-poll-ms: 15000
 switch-to-searching-when-full: true
+# Allow players with aelion.signs.join-full to click FULL signs (never bypasses draining/ingame/offline)
+vip-join-full: true
+
+click-feedback:
+  enabled: true
+  actionbar: true
+  sound: true
+  connecting:
+    message: "&aConnecting to &f%name%&a..."
+    sound: "ENTITY_EXPERIENCE_ORB_PICKUP"
+    volume: 0.7
+    pitch: 1.2
+  connecting-vip:
+    message: "&6VIP Join &8» &aConnecting to full server &f%name%&a..."
+    sound: "ENTITY_EXPERIENCE_ORB_PICKUP"
+    volume: 0.7
+    pitch: 1.5
+  full:
+    message: "&cServer &f%name% &cis full &7(%online%/%max%)"
+    sound: "ENTITY_VILLAGER_NO"
+    volume: 0.7
+    pitch: 1.0
+  draining:
+    message: "&6Server &f%name% &6is draining for maintenance."
+    sound: "ENTITY_VILLAGER_NO"
+    volume: 0.7
+    pitch: 0.9
+  ingame:
+    message: "&6Server &f%name% &6is already in-game."
+    sound: "ENTITY_VILLAGER_NO"
+    volume: 0.7
+    pitch: 0.9
+  cooldown:
+    message: "&ePlease wait a moment before clicking again."
+    sound: "UI_BUTTON_CLICK"
+    volume: 0.5
+    pitch: 0.8
+  denied:
+    message: "&cNo joinable server for &e%group%&c."
+    sound: "ENTITY_VILLAGER_NO"
+    volume: 0.7
+    pitch: 1.0
 
 animation:
   tick-ms: 50

@@ -18,10 +18,13 @@ import org.bukkit.configuration.file.FileConfiguration;
 public final class SignsConfig {
 
     public static final String DEFAULT_LAYOUT = "default";
+    public static final long DEFAULT_FLEET_FALLBACK_POLL_MS = 15_000L;
 
     private final boolean enabled;
     private final long fleetPollMs;
     private final boolean switchToSearchingWhenFull;
+    private final boolean vipJoinFull;
+    private final ClickFeedbackConfig clickFeedback;
     private final AnimationConfig animation;
     private final ForcefieldConfig forcefield;
     private final Map<SignLayoutState, SignLayoutsHolder> defaults;
@@ -70,9 +73,43 @@ public final class SignsConfig {
             Map<String, Map<SignLayoutState, SignLayoutsHolder>> namedLayouts,
             Map<String, String> groupLayoutRefs
     ) {
+        this(
+                enabled,
+                fleetPollMs,
+                switchToSearchingWhenFull,
+                true,
+                ClickFeedbackConfig.defaults(),
+                animation,
+                forcefield,
+                defaults,
+                groupLayouts,
+                defaultMemberFilter,
+                groupFilters,
+                namedLayouts,
+                groupLayoutRefs
+        );
+    }
+
+    public SignsConfig(
+            boolean enabled,
+            long fleetPollMs,
+            boolean switchToSearchingWhenFull,
+            boolean vipJoinFull,
+            ClickFeedbackConfig clickFeedback,
+            AnimationConfig animation,
+            ForcefieldConfig forcefield,
+            Map<SignLayoutState, SignLayoutsHolder> defaults,
+            Map<String, Map<SignLayoutState, SignLayoutsHolder>> groupLayouts,
+            MemberFilterSpec defaultMemberFilter,
+            Map<String, MemberFilterSpec> groupFilters,
+            Map<String, Map<SignLayoutState, SignLayoutsHolder>> namedLayouts,
+            Map<String, String> groupLayoutRefs
+    ) {
         this.enabled = enabled;
         this.fleetPollMs = fleetPollMs;
         this.switchToSearchingWhenFull = switchToSearchingWhenFull;
+        this.vipJoinFull = vipJoinFull;
+        this.clickFeedback = clickFeedback == null ? ClickFeedbackConfig.defaults() : clickFeedback;
         this.animation = animation;
         this.forcefield = forcefield;
         this.defaults = defaults == null
@@ -103,6 +140,14 @@ public final class SignsConfig {
 
     public boolean switchToSearchingWhenFull() {
         return switchToSearchingWhenFull;
+    }
+
+    public boolean vipJoinFull() {
+        return vipJoinFull;
+    }
+
+    public ClickFeedbackConfig clickFeedback() {
+        return clickFeedback;
     }
 
     public AnimationConfig animation() {
@@ -309,10 +354,16 @@ public final class SignsConfig {
             }
         }
 
+        long fallbackPollMs = yaml.contains("fleet-poll-ms")
+                ? yaml.getLong("fleet-poll-ms", DEFAULT_FLEET_FALLBACK_POLL_MS)
+                : yaml.getLong("fleet-fallback-poll-ms", DEFAULT_FLEET_FALLBACK_POLL_MS);
+
         return new SignsConfig(
                 yaml.getBoolean("enabled", true),
-                Math.max(500L, yaml.getLong("fleet-poll-ms", 2000L)),
+                Math.max(500L, fallbackPollMs),
                 yaml.getBoolean("switch-to-searching-when-full", true),
+                yaml.getBoolean("vip-join-full", true),
+                ClickFeedbackConfig.from(yaml.getConfigurationSection("click-feedback")),
                 animation,
                 forcefield,
                 defaults,
