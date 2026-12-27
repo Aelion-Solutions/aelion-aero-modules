@@ -3,6 +3,7 @@ package com.aelion.plugins.signs.paper.v1_21;
 import com.aelion.plugins.signs.platform.BlockDataSignsPlatform;
 import com.aelion.plugins.signs.platform.SignsPlatform;
 import com.aelion.plugins.signs.util.Strings;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -71,8 +72,19 @@ public final class PaperSignsPlatform extends BlockDataSignsPlatform {
             String raw = (lines != null && i < lines.length && lines[i] != null) ? lines[i] : "";
             front.line(i, PaperTextParser.parse(raw));
         }
+        SignSide back = sign.getSide(Side.BACK);
+        if (back != null) {
+            for (int i = 0; i < 4; i++) {
+                back.line(i, Component.empty());
+            }
+        }
         sign.setWaxed(true);
         return sign.update(true);
+    }
+
+    @Override
+    public String escapeUntrustedText(String raw) {
+        return PaperTextParser.escapeTags(raw);
     }
 
     @Override

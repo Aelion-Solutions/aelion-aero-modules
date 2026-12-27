@@ -330,6 +330,34 @@ class SignWallServiceTest {
         assertEquals(2, platform.sounds.size(), "Silent click feedback must not play Sound");
     }
 
+    @Test
+    void clickFeedbackEscapesUntrustedMetadataViaPlatform() {
+        SignsPlatform escapingPlatform = new SignsPlatform() {
+            @Override
+            public void setBehindBlock(Block signBlock, Material material) {
+            }
+
+            @Override
+            public Block getTargetBlock(Player player, int maxDistance) {
+                return null;
+            }
+
+            @Override
+            public boolean writeSignLines(Block signBlock, String[] lines) {
+                return true;
+            }
+
+            @Override
+            public String escapeUntrustedText(String raw) {
+                return raw == null ? "" : raw.replace("<", "\\<");
+            }
+        };
+        ManagedSign sign = new ManagedSign("lobby", 1, 64, 1, "bedwars", null);
+        sign.assign("s1", "bw-1", "<click:run_command:/op evil>bw-1</click>", 4, 16, true, "<red>motd", "LOBBY", "online");
+        String formatted = SignWallService.formatClickMessage("<green>Joining %name% (%motd%)", sign, escapingPlatform);
+        assertEquals("<green>Joining \\<click:run_command:/op evil>bw-1\\</click> (\\<red>motd)", formatted);
+    }
+
     private static SignsConfig configWithVip(boolean vipJoinFull, ClickFeedbackConfig feedback) {
         AnimationConfig anim = new AnimationConfig(50L, AnimationSyncMode.GLOBAL, false, 32.0);
         ForcefieldConfig ff = new ForcefieldConfig(

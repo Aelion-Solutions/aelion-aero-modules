@@ -3,16 +3,32 @@ package com.aelion.plugins.signs.paper.v1_21;
 import java.util.Locale;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.kyori.adventure.text.minimessage.tag.standard.StandardTags;
 
 /**
  * Parses sign lines and messages via Adventure {@link MiniMessage}, seamlessly supporting
  * legacy {@code &} / {@code §} codes (including {@code &#RRGGBB} and Spigot {@code §x§R§R§G§G§B§B} hex)
- * alongside native MiniMessage tags ({@code <gradient>}, {@code <#hex>}, {@code <bold>}, etc.).
+ * alongside visual MiniMessage tags ({@code <gradient>}, {@code <#hex>}, {@code <bold>}, etc.).
+ * Interactive/executable tags ({@code <click>}, {@code <hover>}, {@code <insertion>}, {@code <nbt>}, etc.)
+ * are intentionally excluded so untrusted fleet metadata can never inject clickable commands.
  */
 public final class PaperTextParser {
 
     private static final String RESET_DECORATIONS = "<!b><!i><!u><!st><!obf>";
-    private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
+    private static final MiniMessage MINI_MESSAGE = MiniMessage.builder()
+            .tags(TagResolver.builder()
+                    .resolvers(
+                            StandardTags.color(),
+                            StandardTags.decorations(),
+                            StandardTags.gradient(),
+                            StandardTags.rainbow(),
+                            StandardTags.transition(),
+                            StandardTags.reset(),
+                            StandardTags.newline()
+                    )
+                    .build())
+            .build();
 
     private PaperTextParser() {
     }
@@ -22,6 +38,17 @@ public final class PaperTextParser {
             return Component.empty();
         }
         return MINI_MESSAGE.deserialize(toMiniMessage(raw));
+    }
+
+    /**
+     * Escapes MiniMessage tags in untrusted remote fleet metadata (such as server MOTD,
+     * display name, group name, and custom state) before placeholder substitution.
+     */
+    public static String escapeTags(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        return MiniMessage.miniMessage().escapeTags(raw);
     }
 
     public static String toMiniMessage(String input) {

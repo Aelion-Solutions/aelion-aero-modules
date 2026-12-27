@@ -73,6 +73,15 @@ public interface SignsPlatform {
     }
 
     /**
+     * Escape untrusted remote fleet metadata (e.g. server MOTD, display name, group name,
+     * custom state) before substituting placeholders into templates or admin chat lines.
+     * Paper implementations escape MiniMessage tags via {@code MiniMessage.miniMessage().escapeTags(...)}.
+     */
+    default String escapeUntrustedText(String raw) {
+        return raw == null ? "" : raw;
+    }
+
+    /**
      * Play a sound safely for a single player across Bukkit/Paper 1.8–26.x without crashing on
      * missing or renamed sound keys.
      */

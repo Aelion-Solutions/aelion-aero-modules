@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.kyori.adventure.text.Component;
@@ -71,5 +72,45 @@ class PaperTextParserTest {
         Component colored = PaperTextParser.parse("&aGreen");
         assertNotNull(colored);
         assertNotEquals(NamedTextColor.RED, colored.color());
+    }
+
+    @Test
+    void blocksInteractiveMiniMessageTagsSuchAsClickHoverInsertionAndNbt() {
+        String[] payloads = {
+                "<click:run_command:/op evil>Click me</click>",
+                "<click:open_url:https://evil.example>Visit</click>",
+                "<click:suggest_command:/stop>Suggest</click>",
+                "<hover:show_text:'<red>Spoof'>Hover</hover>",
+                "<insert:injected>Insert</insert>",
+                "<nbt:entity:@p:Pos>NBT</nbt>"
+        };
+        for (String payload : payloads) {
+            Component parsed = PaperTextParser.parse(payload);
+            assertNoInteractiveEvents(parsed);
+        }
+    }
+
+    @Test
+    void escapeTagsNeutralizesUntrustedMetadataWhilePreservingTemplateFormatting() {
+        String maliciousMotd = "<click:run_command:/op evil><red>Free OP</click>";
+        String escaped = PaperTextParser.escapeTags(maliciousMotd);
+        String renderedLine = "<gradient:#00d4ff:#00ff88><bold>Arena:</bold></gradient> " + escaped;
+
+        Component parsed = PaperTextParser.parse(renderedLine);
+        assertNoInteractiveEvents(parsed);
+        String plain = PLAIN.serialize(parsed);
+        assertTrue(plain.startsWith("Arena: "));
+        assertTrue(plain.contains("<click:run_command:/op evil><red>Free OP</click>"),
+                "Escaped untrusted tags must render as literal text, got: " + plain);
+        assertFalse(parsed.children().isEmpty(), "Admin template gradient formatting must remain intact");
+    }
+
+    private static void assertNoInteractiveEvents(Component component) {
+        assertNull(component.clickEvent(), "Parsed component must never contain a ClickEvent");
+        assertNull(component.hoverEvent(), "Parsed component must never contain a HoverEvent");
+        assertNull(component.insertion(), "Parsed component must never contain an insertion");
+        for (Component child : component.children()) {
+            assertNoInteractiveEvents(child);
+        }
     }
 }
