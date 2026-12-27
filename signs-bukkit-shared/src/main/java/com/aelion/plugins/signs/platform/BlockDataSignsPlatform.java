@@ -28,6 +28,7 @@ public class BlockDataSignsPlatform implements SignsPlatform {
     private static final Method SET_WAXED;
     private static final Method UPDATE_FORCE;
     private static final Object SIDE_FRONT;
+    private static final Object SIDE_BACK;
 
     private static final Method BLOCK_GET_BLOCK_DATA;
     private static final Class<?> WALL_SIGN_CLASS;
@@ -55,11 +56,13 @@ public class BlockDataSignsPlatform implements SignsPlatform {
         Method setWaxed = null;
         Method updateForce = null;
         Object sideFront = null;
+        Object sideBack = null;
         try {
             Class<?> signClass = Class.forName("org.bukkit.block.Sign");
             updateForce = signClass.getMethod("update", boolean.class);
             Class<?> sideClass = Class.forName("org.bukkit.block.sign.Side");
             sideFront = Enum.valueOf(sideClass.asSubclass(Enum.class), "FRONT");
+            sideBack = Enum.valueOf(sideClass.asSubclass(Enum.class), "BACK");
             getSide = signClass.getMethod("getSide", sideClass);
             Class<?> signSideClass = Class.forName("org.bukkit.block.sign.SignSide");
             sideSetLine = signSideClass.getMethod("setLine", int.class, String.class);
@@ -72,6 +75,7 @@ public class BlockDataSignsPlatform implements SignsPlatform {
         SET_WAXED = setWaxed;
         UPDATE_FORCE = updateForce;
         SIDE_FRONT = sideFront;
+        SIDE_BACK = sideBack;
 
         Method getBlockData = null;
         Class<?> wallSign = null;
@@ -244,6 +248,14 @@ public class BlockDataSignsPlatform implements SignsPlatform {
             // Standing signs, hanging signs, and unknown blocks must NEVER have adjacent blocks overwritten.
             return;
         }
+        World world = signBlock.getWorld();
+        if (world != null) {
+            int sx = signBlock.getX() + attachedFace.getModX();
+            int sz = signBlock.getZ() + attachedFace.getModZ();
+            if (!world.isChunkLoaded(sx >> 4, sz >> 4)) {
+                return;
+            }
+        }
         Block support = signBlock.getRelative(attachedFace);
         if (support.getType() != material) {
             support.setType(material);
@@ -298,23 +310,59 @@ public class BlockDataSignsPlatform implements SignsPlatform {
         }
         try {
             if (GET_SIDE != null && SIDE_SET_LINE != null && SIDE_FRONT != null) {
-                Object side = GET_SIDE.invoke(sign, SIDE_FRONT);
-                for (int i = 0; i < 4; i++) {
-                    SIDE_SET_LINE.invoke(side, Integer.valueOf(i), colored[i]);
-                }
-                if (SET_WAXED != null) {
-                    SET_WAXED.invoke(sign, Boolean.TRUE);
-                }
-                if (UPDATE_FORCE != null) {
-                    Object updated = UPDATE_FORCE.invoke(sign, Boolean.TRUE);
-                    return Boolean.TRUE.equals(updated);
-                }
-                return sign.update(true);
+                return writeSignWithSides(
+                        sign,
+                        colored,
+                        GET_SIDE,
+                        SIDE_SET_LINE,
+                        SET_WAXED,
+                        UPDATE_FORCE,
+                        SIDE_FRONT,
+                        SIDE_BACK
+                );
             }
             return SignWrites.writeLegacy(sign, colored);
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             return false;
         }
+    }
+
+    /**
+     * Pure reflective helper for MC 1.20+ signs: writes FRONT lines, clears BACK lines to
+     * scrub any stale/untrusted sign NBT, waxes the sign, and forces a client update.
+     */
+    static boolean writeSignWithSides(
+            Object sign,
+            String[] colored,
+            Method getSide,
+            Method sideSetLine,
+            Method setWaxed,
+            Method updateForce,
+            Object sideFront,
+            Object sideBack
+    ) throws ReflectiveOperationException {
+        Object front = getSide.invoke(sign, sideFront);
+        if (front != null) {
+            for (int i = 0; i < 4; i++) {
+                sideSetLine.invoke(front, Integer.valueOf(i), colored[i]);
+            }
+        }
+        if (sideBack != null) {
+            Object back = getSide.invoke(sign, sideBack);
+            if (back != null) {
+                for (int i = 0; i < 4; i++) {
+                    sideSetLine.invoke(back, Integer.valueOf(i), "");
+                }
+            }
+        }
+        if (setWaxed != null) {
+            setWaxed.invoke(sign, Boolean.TRUE);
+        }
+        if (updateForce != null) {
+            Object updated = updateForce.invoke(sign, Boolean.TRUE);
+            return Boolean.TRUE.equals(updated);
+        }
+        return sign instanceof Sign && ((Sign) sign).update(true);
     }
 
     @Override

@@ -89,4 +89,32 @@ class SignStoreTest {
         assertEquals("skywars", valid.targetGroup());
         assertEquals("compact", valid.layoutName());
     }
+
+    @Test
+    void chunkIndexTracksPutsRemovalsAndReloadsInConstantTime() {
+        SignStore store = new SignStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        ManagedSign s1 = new ManagedSign("lobby", 5, 64, 7, "bedwars", null);
+        ManagedSign s2 = new ManagedSign("lobby", 15, 65, 15, "bedwars", null);
+        ManagedSign otherChunk = new ManagedSign("lobby", 32, 64, 0, "skywars", null);
+        store.put(s1);
+        store.put(s2);
+        store.put(otherChunk);
+
+        assertEquals(2, store.inChunk("lobby", 0, 0).size());
+        assertEquals(1, store.inChunk("lobby", 2, 0).size());
+        assertTrue(store.inChunk("lobby", 99, 99).isEmpty());
+
+        store.remove(s1.key());
+        assertEquals(1, store.inChunk("lobby", 0, 0).size());
+
+        store.save();
+        SignStore reloaded = new SignStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        reloaded.load();
+        assertEquals(1, reloaded.inChunk("lobby", 0, 0).size());
+        assertEquals(1, reloaded.inChunk("lobby", 2, 0).size());
+
+        reloaded.removeWorld("lobby");
+        assertTrue(reloaded.inChunk("lobby", 0, 0).isEmpty());
+        assertTrue(reloaded.inChunk("lobby", 2, 0).isEmpty());
+    }
 }

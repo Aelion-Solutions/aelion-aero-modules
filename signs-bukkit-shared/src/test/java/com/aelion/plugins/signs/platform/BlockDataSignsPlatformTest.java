@@ -118,4 +118,80 @@ class BlockDataSignsPlatformTest {
                 )
         );
     }
+
+    enum FakeSide {
+        FRONT,
+        BACK
+    }
+
+    public static final class FakeSignSide {
+        final String[] lines = new String[4];
+
+        public void setLine(int index, String line) {
+            lines[index] = line;
+        }
+    }
+
+    public static final class FakeModernSign {
+        final FakeSignSide front = new FakeSignSide();
+        final FakeSignSide back = new FakeSignSide();
+        boolean waxed;
+        boolean waxedAfterBackCleared;
+        boolean updated;
+
+        FakeModernSign() {
+            for (int i = 0; i < 4; i++) {
+                back.lines[i] = "stale-back-" + i;
+            }
+        }
+
+        public FakeSignSide getSide(FakeSide side) {
+            return side == FakeSide.FRONT ? front : back;
+        }
+
+        public void setWaxed(boolean value) {
+            boolean allBackBlank = true;
+            for (int i = 0; i < 4; i++) {
+                if (!"".equals(back.lines[i])) {
+                    allBackBlank = false;
+                }
+            }
+            this.waxedAfterBackCleared = allBackBlank;
+            this.waxed = value;
+        }
+
+        public boolean update(boolean force) {
+            this.updated = force;
+            return true;
+        }
+    }
+
+    @Test
+    void writeSignWithSidesClearsBackSideBeforeWaxing() throws Exception {
+        FakeModernSign sign = new FakeModernSign();
+        Method getSide = FakeModernSign.class.getMethod("getSide", FakeSide.class);
+        Method setLine = FakeSignSide.class.getMethod("setLine", int.class, String.class);
+        Method setWaxed = FakeModernSign.class.getMethod("setWaxed", boolean.class);
+        Method update = FakeModernSign.class.getMethod("update", boolean.class);
+
+        boolean ok = BlockDataSignsPlatform.writeSignWithSides(
+                sign,
+                new String[]{"L1", "L2", "L3", "L4"},
+                getSide,
+                setLine,
+                setWaxed,
+                update,
+                FakeSide.FRONT,
+                FakeSide.BACK
+        );
+
+        assertEquals(true, ok);
+        assertEquals(true, sign.waxed);
+        assertEquals(true, sign.waxedAfterBackCleared, "Side.BACK must be cleared before waxing the sign");
+        assertEquals(true, sign.updated);
+        assertEquals("L1", sign.front.lines[0]);
+        for (int i = 0; i < 4; i++) {
+            assertEquals("", sign.back.lines[i], "Back line " + i + " must be cleared");
+        }
+    }
 }

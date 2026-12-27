@@ -157,7 +157,11 @@ public final class SignWallVerifier {
         }
 
         public List<String> formatLines(String commandLabel, boolean pruneRequested) {
-            String cmd = Strings.isBlank(commandLabel) ? "aesign" : commandLabel;
+            return formatLines(commandLabel, pruneRequested, null);
+        }
+
+        public List<String> formatLines(String commandLabel, boolean pruneRequested, SignsPlatform platform) {
+            String cmd = escape(platform, Strings.isBlank(commandLabel) ? "aesign" : commandLabel);
             List<String> lines = new ArrayList<String>();
             if (totalScanned == 0) {
                 lines.add("&aSign Wall Verify: &f0 &amanaged signs registered (nothing to check).");
@@ -194,8 +198,8 @@ public final class SignWallVerifier {
                         lines.add("&7... and &f" + (diagnostics.size() - shown) + " &7more.");
                         break;
                     }
-                    lines.add("  &7- &f" + diag.sign().key()
-                            + " &7[group=&e" + diag.sign().targetGroup() + "&7]: "
+                    lines.add("  &7- &f" + escape(platform, diag.sign().key())
+                            + " &7[group=&e" + escape(platform, diag.sign().targetGroup()) + "&7]: "
                             + formatIssues(diag.issues()));
                     shown++;
                 }
@@ -212,6 +216,13 @@ public final class SignWallVerifier {
                         + prunableCount + " &ebroken/orphan sign(s).");
             }
             return lines;
+        }
+
+        private static String escape(SignsPlatform platform, String raw) {
+            if (raw == null) {
+                return "";
+            }
+            return platform == null ? raw : platform.escapeUntrustedText(raw);
         }
 
         private static String formatIssues(Set<IssueKind> issues) {
@@ -366,6 +377,11 @@ public final class SignWallVerifier {
             if (platform != null) {
                 BlockFace attached = platform.getWallSignAttachedFace(block);
                 if (attached != null) {
+                    int bx = block.getX() + attached.getModX();
+                    int bz = block.getZ() + attached.getModZ();
+                    if (!world.isChunkLoaded(bx >> 4, bz >> 4)) {
+                        return BlockCheck.CHUNK_UNLOADED;
+                    }
                     Block behind = block.getRelative(attached);
                     if (behind == null || behind.getType() == Material.AIR || !behind.getType().isSolid()) {
                         return BlockCheck.MISSING_BEHIND_BLOCK;

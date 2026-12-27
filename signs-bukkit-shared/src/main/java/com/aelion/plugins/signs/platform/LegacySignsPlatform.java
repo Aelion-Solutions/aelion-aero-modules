@@ -3,6 +3,7 @@ package com.aelion.plugins.signs.platform;
 import com.aelion.plugins.signs.util.ColorMessages;
 import java.util.HashSet;
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
@@ -40,6 +41,14 @@ public final class LegacySignsPlatform implements SignsPlatform {
         BlockFace attachedFace = getWallSignAttachedFace(signBlock);
         if (attachedFace == null) {
             return;
+        }
+        World world = signBlock.getWorld();
+        if (world != null) {
+            int sx = signBlock.getX() + attachedFace.getModX();
+            int sz = signBlock.getZ() + attachedFace.getModZ();
+            if (!world.isChunkLoaded(sx >> 4, sz >> 4)) {
+                return;
+            }
         }
         Block support = signBlock.getRelative(attachedFace);
         if (support.getType() != material) {

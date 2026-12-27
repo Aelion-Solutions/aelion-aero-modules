@@ -40,6 +40,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Resolve target tag and version
         id: version
@@ -48,6 +49,10 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "$INPUT_TAG" ]; then
+            if [[ ! "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Invalid tag format (expected vMAJOR.MINOR.PATCH): $INPUT_TAG" >&2
+              exit 1
+            fi
             TAG="$INPUT_TAG"
             VERSION="${TAG#v}"
           else
@@ -55,8 +60,12 @@ jobs:
             VERSION="$(bash scripts/resolve_version.sh "$BASE")"
             TAG="v${VERSION}"
           fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid resolved version/tag: $VERSION / $TAG" >&2
+            exit 1
+          fi
+          printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
           echo "Resolved release version: $VERSION (tag $TAG)"
 
       - name: Set up JDKs
@@ -71,10 +80,11 @@ jobs:
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
       - name: Build
-        run: bash ./gradlew build --no-daemon -Pversion="${{ steps.version.outputs.version }}"
+        run: bash ./gradlew build --no-daemon -Pversion="$VERSION"
         env:
+          VERSION: ${{ steps.version.outputs.version }}
           GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.AERO_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Stage release artifacts and SHA256SUMS.txt
         env:
@@ -104,15 +114,17 @@ jobs:
       - name: Create git tag if missing
         env:
           TAG: ${{ steps.version.outputs.tag }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          if git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
             echo "Tag ${TAG} already exists on origin; refreshing release assets."
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -a "$TAG" -m "Release ${TAG}"
-            git push origin "refs/tags/${TAG}"
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin "refs/tags/${TAG}"
           fi
 
       - name: Upload JARs and checksums to GitHub Release

@@ -132,11 +132,11 @@ public final class SignWallWizard {
         String modeHint = session.mode() == WizardMode.CLICK
                 ? "Click wall signs in sequence to add/toggle them, then run &e/signs wizard confirm&a."
                 : "Click &fCorner 1 &aand &fCorner 2 &asigns to auto-detect the wall grid (or &e/signs wizard mode click&a).";
-        String chat = "&aStarted sign wall wizard for group &e" + session.targetGroup()
-                + " &7(layout: &f" + session.displayLayout() + "&7"
-                + (session.templateFilter() == null ? "" : ", filter: &f" + session.templateFilter() + "&7")
+        String chat = "&aStarted sign wall wizard for group &e" + escape(session.targetGroup())
+                + " &7(layout: &f" + escape(session.displayLayout()) + "&7"
+                + (session.templateFilter() == null ? "" : ", filter: &f" + escape(session.templateFilter()) + "&7")
                 + "). " + modeHint;
-        return new WizardFeedback(chat, session.actionBarText());
+        return new WizardFeedback(chat, session.actionBarText(platform));
     }
 
     public WizardFeedback handleSignClick(
@@ -157,20 +157,20 @@ public final class SignWallWizard {
             String chat = added
                     ? "&aAdded sign &f" + clickedSign.shortCoords() + " &7(" + count + " selected). Run &e/signs wizard confirm &7when ready."
                     : "&eRemoved sign &f" + clickedSign.shortCoords() + " &7(" + count + " selected).";
-            return new WizardFeedback(chat, session.actionBarText());
+            return new WizardFeedback(chat, session.actionBarText(platform));
         }
 
         if (session.step() == WizardStep.SELECT_CORNER_1 || session.step() == WizardStep.CONFIRM) {
             session.setCorner1(clickedSign);
             String chat = "&aCorner 1 set at &f" + clickedSign.shortCoords()
                     + "&a. Click &fCorner 2 &asign to auto-detect the wall grid.";
-            return new WizardFeedback(chat, session.actionBarText());
+            return new WizardFeedback(chat, session.actionBarText(platform));
         }
 
         // SELECT_CORNER_2
         WizardGridScanner.ScanResult scan = WizardGridScanner.scan(session.corner1(), clickedSign, gridPredicate);
         if (!scan.ok()) {
-            return new WizardFeedback("&c" + scan.error(), session.actionBarText());
+            return new WizardFeedback("&c" + escape(scan.error()), session.actionBarText(platform));
         }
         session.setCorner2AndGrid(clickedSign, scan.signs(), scan.rows(), scan.cols());
         int alreadyBound = 0;
@@ -183,10 +183,10 @@ public final class SignWallWizard {
                 ? " &7(" + alreadyBound + " already bound will be updated)"
                 : "";
         String chat = "&aDetected &f" + scan.signs().size() + " &asigns (&f" + scan.rows()
-                + "x" + scan.cols() + "&a) for group &e" + session.targetGroup()
-                + " &7[layout: &f" + session.displayLayout() + "&7]" + overwriteNote
+                + "x" + scan.cols() + "&a) for group &e" + escape(session.targetGroup())
+                + " &7[layout: &f" + escape(session.displayLayout()) + "&7]" + overwriteNote
                 + ". Run &e/signs wizard confirm&a, &eundo&a, or &ecancel&a.";
-        return new WizardFeedback(chat, session.actionBarText());
+        return new WizardFeedback(chat, session.actionBarText(platform));
     }
 
     public WizardFeedback setMode(UUID playerId, WizardMode mode, long nowMs) {
@@ -199,7 +199,7 @@ public final class SignWallWizard {
         String msg = mode == WizardMode.CLICK
                 ? "&aSwitched wizard to &fclick &amode. Click signs in order, then &e/signs wizard confirm&a."
                 : "&aSwitched wizard to &fgrid &amode. Click Corner 1 and Corner 2 signs.";
-        return new WizardFeedback(msg, session.actionBarText());
+        return new WizardFeedback(msg, session.actionBarText(platform));
     }
 
     public WizardFeedback setLayout(UUID playerId, String layoutName, long nowMs) {
@@ -214,15 +214,15 @@ public final class SignWallWizard {
                 && !"none".equalsIgnoreCase(layoutName)
                 && !cfg.hasTemplate(layoutName)) {
             return new WizardFeedback(
-                    "&cUnknown layout &e" + layoutName + "&c. Available: &f" + cfg.templateNames(),
-                    session.actionBarText()
+                    "&cUnknown layout &e" + escape(layoutName) + "&c. Available: &f" + escape(String.valueOf(cfg.templateNames())),
+                    session.actionBarText(platform)
             );
         }
         session.touch(nowMs);
         session.setLayoutName(layoutName);
         return new WizardFeedback(
-                "&aWizard layout set to &e" + session.displayLayout(),
-                session.actionBarText()
+                "&aWizard layout set to &e" + escape(session.displayLayout()),
+                session.actionBarText(platform)
         );
     }
 
@@ -235,7 +235,7 @@ public final class SignWallWizard {
         if (selected.isEmpty()) {
             return new WizardFeedback(
                     "&cNo signs selected yet. Select corners or click signs first.",
-                    session.actionBarText()
+                    session.actionBarText(platform)
             );
         }
 
@@ -260,16 +260,17 @@ public final class SignWallWizard {
             store.put(bound);
             wall.invalidateSign(bound.key());
         }
-        store.save();
+        wall.saveStoreAsync();
         wall.onSignsChanged();
 
         pushUndoRecord(playerId, new CommitRecord(session.targetGroup(), addedKeys, previousSigns));
         sessions.remove(playerId);
         syncActionBarTask();
 
-        String chat = "&aBound &f" + selected.size() + " &asigns to group &e" + session.targetGroup()
-                + " &7[layout: &f" + session.displayLayout() + "&7]. Use &e/signs wizard undo &7to revert.";
-        return new WizardFeedback(chat, "&aWall bound: &f" + selected.size() + " signs -> " + session.targetGroup());
+        String safeGroup = escape(session.targetGroup());
+        String chat = "&aBound &f" + selected.size() + " &asigns to group &e" + safeGroup
+                + " &7[layout: &f" + escape(session.displayLayout()) + "&7]. Use &e/signs wizard undo &7to revert.";
+        return new WizardFeedback(chat, "&aWall bound: &f" + selected.size() + " signs -> " + safeGroup);
     }
 
     public WizardFeedback undo(UUID playerId, long nowMs) {
@@ -278,11 +279,11 @@ public final class SignWallWizard {
             session.touch(nowMs);
             String undone = session.undoStep();
             if (undone != null) {
-                return new WizardFeedback("&e" + undone, session.actionBarText());
+                return new WizardFeedback("&e" + escape(undone), session.actionBarText(platform));
             }
             return new WizardFeedback(
                     "&eNothing to undo in current wizard step. Use &f/signs wizard cancel &eto exit.",
-                    session.actionBarText()
+                    session.actionBarText(platform)
             );
         }
 
@@ -303,12 +304,12 @@ public final class SignWallWizard {
             wall.invalidateSign(prev.key());
             restored++;
         }
-        store.save();
+        wall.saveStoreAsync();
         wall.onSignsChanged();
         if (stack.isEmpty()) {
             undoHistory.remove(playerId);
         }
-        String chat = "&aUndid last wizard wall for &e" + record.targetGroup
+        String chat = "&aUndid last wizard wall for &e" + escape(record.targetGroup)
                 + " &7(removed &f" + removed + "&7, restored &f" + restored + "&7).";
         return new WizardFeedback(chat, "&eReverted " + (removed + restored) + " signs");
     }
@@ -320,7 +321,7 @@ public final class SignWallWizard {
             return new WizardFeedback("&eNo active wizard session to cancel.", null);
         }
         return new WizardFeedback(
-                "&eCancelled sign wall wizard for &f" + removed.targetGroup() + "&e.",
+                "&eCancelled sign wall wizard for &f" + escape(removed.targetGroup()) + "&e.",
                 "&eSign wizard cancelled"
         );
     }
@@ -330,12 +331,12 @@ public final class SignWallWizard {
         if (session == null) {
             return new WizardFeedback("&7No active wizard session. Start with &e/signs wizard <group>", null);
         }
-        String chat = "&bWizard Status: &7group=&f" + session.targetGroup()
+        String chat = "&bWizard Status: &7group=&f" + escape(session.targetGroup())
                 + " &7mode=&f" + session.mode().name().toLowerCase()
                 + " &7step=&f" + session.step().name().toLowerCase()
-                + " &7layout=&f" + session.displayLayout()
+                + " &7layout=&f" + escape(session.displayLayout())
                 + " &7selected=&f" + session.selectedSigns().size();
-        return new WizardFeedback(chat, session.actionBarText());
+        return new WizardFeedback(chat, session.actionBarText(platform));
     }
 
     /**
@@ -443,11 +444,18 @@ public final class SignWallWizard {
             }
             Player player = Bukkit.getServer() == null ? null : Bukkit.getPlayer(entry.getKey());
             if (player != null) {
-                platform.sendActionBar(player, session.actionBarText());
+                platform.sendActionBar(player, session.actionBarText(platform));
             }
         }
         if (sessions.isEmpty()) {
             stopActionBarTask();
         }
+    }
+
+    private String escape(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return platform == null ? raw : platform.escapeUntrustedText(raw);
     }
 }

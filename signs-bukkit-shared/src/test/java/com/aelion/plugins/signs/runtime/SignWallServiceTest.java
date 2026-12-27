@@ -358,6 +358,197 @@ class SignWallServiceTest {
         assertEquals("<green>Joining \\<click:run_command:/op evil>bw-1\\</click> (\\<red>motd)", formatted);
     }
 
+    @Test
+    void nonVipCannotBypassFullSignEvenWhenJoinableAndVipCannotBypassNonCapacityUnjoinable() {
+        SignStore store = new SignStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        FakeScheduler scheduler = new FakeScheduler(true);
+        CountingFleet fleet = new CountingFleet();
+        fleet.connectResult = true;
+        SignWallService service = new SignWallService(
+                Logger.getAnonymousLogger(),
+                store,
+                noopPlatform(),
+                scheduler
+        );
+        service.start(configWithVip(true, ClickFeedbackConfig.defaults()), fleet, true);
+
+        // FULL sign where backend still reports joinable=true: non-VIP MUST still get FULL!
+        ManagedSign fullJoinable = new ManagedSign("lobby", 1, 64, 1, "bedwars", null);
+        fullJoinable.assign("s1", "bw-1", "bw-1", 16, 16, true, null, "LOBBY", "full");
+        assertEquals(SignClickOutcome.FULL, service.handleClick(UUID.randomUUID(), false, fullJoinable, 1000L));
+        assertEquals(0, fleet.connectCalls.get(), "Non-VIP must never bypass FULL sign even if joinable=true");
+
+        // VIP CAN join FULL sign when vipJoinFull=true
+        assertEquals(SignClickOutcome.CONNECTING_VIP, service.handleClick(UUID.randomUUID(), true, fullJoinable, 2000L));
+        assertEquals(1, fleet.connectCalls.get());
+
+        // FULL sign that is NOT at capacity (5/16) and joinable=false (non-capacity lock): VIP MUST be DENIED!
+        ManagedSign lockedFull = new ManagedSign("lobby", 2, 64, 1, "bedwars", null);
+        lockedFull.assign("s2", "bw-2", "bw-2", 5, 16, false, null, "FULL", "full");
+        assertEquals(SignClickOutcome.DENIED, service.handleClick(UUID.randomUUID(), true, lockedFull, 3000L));
+        assertEquals(1, fleet.connectCalls.get(), "VIP must not bypass non-capacity joinable=false lock");
+
+        // ONLINE sign with joinable=false: VIP MUST be DENIED!
+        ManagedSign lockedOnline = new ManagedSign("lobby", 3, 64, 1, "bedwars", null);
+        lockedOnline.assign("s3", "bw-3", "bw-3", 5, 16, false, null, "LOBBY", "online");
+        assertEquals(SignClickOutcome.DENIED, service.handleClick(UUID.randomUUID(), true, lockedOnline, 4000L));
+        assertEquals(1, fleet.connectCalls.get());
+
+        // When vip-join-full: false, even VIP is blocked on FULL joinable=true sign
+        service.start(configWithVip(false, ClickFeedbackConfig.defaults()), fleet, true);
+        assertEquals(SignClickOutcome.FULL, service.handleClick(UUID.randomUUID(), true, fullJoinable, 5000L));
+        assertEquals(1, fleet.connectCalls.get());
+    }
+
+    @Test
+    void tryConnectEnforcesCooldownAndValidatesProxyNameAndGroupMembership() {
+        SignStore store = new SignStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        FakeScheduler scheduler = new FakeScheduler(true);
+        CountingFleet fleet = new CountingFleet();
+        fleet.connectResult = true;
+        SignWallService service = new SignWallService(
+                Logger.getAnonymousLogger(),
+                store,
+                noopPlatform(),
+                scheduler
+        );
+        service.start(configWithVip(true, ClickFeedbackConfig.defaults()), fleet, true);
+
+        // 1. Cooldown enforced in public tryConnect()
+        ManagedSign okSign = new ManagedSign("lobby", 1, 64, 1, "bedwars", null);
+        okSign.assign("s1", "bw-1", "bw-1", 4, 16, true, null, "LOBBY", "online");
+        Player player = fakePlayer(UUID.randomUUID(), false);
+        assertTrue(service.tryConnect(player, okSign));
+        assertFalse(service.tryConnect(player, okSign), "Immediate second tryConnect must be rate-limited");
+        assertEquals(1, fleet.connectCalls.get());
+
+        // 2. Malformed proxy names are rejected before reaching Aero
+        String[] badProxies = {"bw-1\n/op", "../admin", "bw 1", "bw;rm", ""};
+        for (String bad : badProxies) {
+            ManagedSign badSign = new ManagedSign("lobby", 2, 64, 1, "bedwars", null);
+            badSign.assign("s2", bad, "bw-bad", 4, 16, true, null, "LOBBY", "online");
+            assertEquals(SignClickOutcome.DENIED, service.handleClick(UUID.randomUUID(), false, badSign, 10_000L));
+        }
+        assertEquals(1, fleet.connectCalls.get());
+
+        // 3. Cross-group proxy target is rejected when live fleet groups are populated
+        FleetServerSnapshot realMember = new FleetServerSnapshot(
+                "s1", "bw-1", "running", "paper", "running", 4, 16,
+                "g1", "bedwars", true, "bw-1", null, "LOBBY"
+        );
+        fleet.groups = Collections.singletonList(new FleetGroupSnapshot(
+                "g1", "bedwars", "ACTIVE", 4, 16, 1, "online",
+                Collections.singletonList(realMember)
+        ));
+        ManagedSign spoofedSign = new ManagedSign("lobby", 3, 64, 1, "bedwars", null);
+        spoofedSign.assign("s-admin", "admin-panel", "admin-panel", 1, 10, true, null, "LOBBY", "online");
+        assertEquals(SignClickOutcome.DENIED, service.handleClick(UUID.randomUUID(), false, spoofedSign, 20_000L));
+        assertEquals(1, fleet.connectCalls.get(), "Spoofed cross-group proxy must be denied");
+    }
+
+    @Test
+    void fleetListenerCoalescesBurstEventsIntoSingleMainThreadUpdate() {
+        SignStore store = new SignStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        ManagedSign sign = new ManagedSign("lobby", 1, 64, 1, "bedwars", null);
+        store.put(sign);
+
+        QueuingScheduler scheduler = new QueuingScheduler();
+        CountingFleet fleet = new CountingFleet();
+        SignWallService service = new SignWallService(
+                Logger.getAnonymousLogger(),
+                store,
+                noopPlatform(),
+                scheduler
+        );
+        service.start(defaultConfig(true), fleet, false);
+
+        // Emit 50 rapid snapshots before the next main-thread tick runs
+        for (int i = 1; i <= 50; i++) {
+            FleetServerSnapshot member = new FleetServerSnapshot(
+                    "s-" + i, "bw-" + i, "running", "paper", "running", i, 64,
+                    "g1", "bedwars", true, "bw-" + i, null, "LOBBY"
+            );
+            FleetGroupSnapshot group = new FleetGroupSnapshot(
+                    "g1", "bedwars", "ACTIVE", i, 64, 1, "online",
+                    Collections.singletonList(member)
+            );
+            fleet.emitSnapshot(new FleetSnapshot(
+                    Collections.singletonList(member),
+                    Collections.singletonList(group),
+                    i * 10L
+            ));
+        }
+
+        assertEquals(1, scheduler.queuedSyncTasks.size(),
+                "50 burst fleet updates must coalesce into a single scheduled main-thread task");
+
+        scheduler.drainSyncTasks();
+        assertEquals("s-50", sign.assignedServerId(), "Coalesced update must apply the latest snapshot");
+        assertEquals(50, sign.assignedOnline());
+    }
+
+    @Test
+    void cooldownFeedbackIsThrottledDuringClickSpam() {
+        SignStore store = new SignStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        FakeScheduler scheduler = new FakeScheduler(true);
+        CountingFleet fleet = new CountingFleet();
+        fleet.connectResult = true;
+        RecordingPlatform platform = new RecordingPlatform();
+        SignWallService service = new SignWallService(
+                Logger.getAnonymousLogger(),
+                store,
+                platform,
+                scheduler
+        );
+        service.start(configWithVip(true, ClickFeedbackConfig.defaults()), fleet, true);
+
+        ManagedSign sign = new ManagedSign("lobby", 1, 64, 1, "bedwars", null);
+        sign.assign("s1", "bw-1", "BedWars-1", 4, 16, true, null, "LOBBY", "online");
+        Player player = fakePlayer(UUID.randomUUID(), false);
+
+        assertEquals(SignClickOutcome.CONNECTING, service.handlePlayerClick(player, sign));
+        assertEquals(1, platform.actionBars.size());
+
+        // Spam 10 rapid clicks during cooldown -> cooldown feedback sent at most once!
+        for (int i = 0; i < 10; i++) {
+            assertEquals(SignClickOutcome.COOLDOWN, service.handlePlayerClick(player, sign));
+        }
+        assertEquals(2, platform.actionBars.size(), "Cooldown feedback must be throttled during click spam");
+        assertEquals(2, platform.sounds.size(), "Cooldown sound must be throttled during click spam");
+    }
+
+    private static final class QueuingScheduler implements SignsTaskScheduler {
+        final List<Runnable> queuedSyncTasks = new ArrayList<Runnable>();
+
+        @Override
+        public boolean isEnabled() {
+            return true;
+        }
+
+        @Override
+        public TaskHandle runTimer(Runnable task, long delayTicks, long periodTicks) {
+            return new TaskHandle() {
+                @Override
+                public void cancel() {
+                }
+            };
+        }
+
+        @Override
+        public boolean runSync(Runnable task) {
+            queuedSyncTasks.add(task);
+            return true;
+        }
+
+        void drainSyncTasks() {
+            List<Runnable> batch = new ArrayList<Runnable>(queuedSyncTasks);
+            queuedSyncTasks.clear();
+            for (Runnable task : batch) {
+                task.run();
+            }
+        }
+    }
+
     private static SignsConfig configWithVip(boolean vipJoinFull, ClickFeedbackConfig feedback) {
         AnimationConfig anim = new AnimationConfig(50L, AnimationSyncMode.GLOBAL, false, 32.0);
         ForcefieldConfig ff = new ForcefieldConfig(
@@ -558,6 +749,7 @@ class SignWallServiceTest {
         final AtomicInteger listGroupsCalls = new AtomicInteger();
         final AtomicInteger connectCalls = new AtomicInteger();
         final List<Consumer<FleetSnapshot>> listeners = new ArrayList<Consumer<FleetSnapshot>>();
+        List<FleetGroupSnapshot> groups = Collections.emptyList();
         boolean connectResult;
         String lastConnectedProxy;
 
@@ -585,7 +777,7 @@ class SignWallServiceTest {
         @Override
         public List<FleetGroupSnapshot> listGroups() {
             listGroupsCalls.incrementAndGet();
-            return Collections.emptyList();
+            return groups;
         }
 
         @Override

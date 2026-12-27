@@ -26,6 +26,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 import org.bukkit.Location;
@@ -38,6 +40,8 @@ public final class SignWallService {
     public static final String PERMISSION_JOIN_FULL = "aelion.signs.join-full";
 
     static final long CLICK_COOLDOWN_MS = 750L;
+    private static final long FLEET_EVENT_COALESCE_MS = 50L;
+    private static final int MAX_PROXY_NAME_LENGTH = 64;
     private static final long RENDER_ERROR_LOG_INTERVAL_MS = 60_000L;
     private static final int COOLDOWN_SWEEP_THRESHOLD = 64;
 
@@ -47,19 +51,25 @@ public final class SignWallService {
     private final SignsTaskScheduler scheduler;
     private final SignWallVerifier verifier;
 
-    private SignsConfig config;
-    private AeroFleetService fleet;
-    private SignAssignmentEngine assignment;
-    private SignRenderer renderer;
+    private volatile SignsConfig config;
+    private volatile AeroFleetService fleet;
+    private volatile SignAssignmentEngine assignment;
+    private volatile SignRenderer renderer;
     private SignsTaskScheduler.TaskHandle animationTask;
     private SignsTaskScheduler.TaskHandle fleetTask;
     private SignsTaskScheduler.TaskHandle forcefieldTask;
     private Consumer<FleetSnapshot> fleetListener;
-    private boolean bukkitFleetEventsActive;
-    private boolean localDraining;
+    private volatile boolean bukkitFleetEventsActive;
+    private volatile boolean localDraining;
+
+    private final AtomicReference<FleetSnapshot> pendingFleetSnapshot = new AtomicReference<FleetSnapshot>();
+    private final AtomicBoolean fleetUpdatePending = new AtomicBoolean(false);
+    private final AtomicBoolean fleetUpdateUseCache = new AtomicBoolean(false);
+    private volatile long lastFleetUpdateAtMs;
 
     private final Map<UUID, Long> forcefieldCooldown = new HashMap<UUID, Long>();
     private final Map<UUID, Long> clickCooldown = new HashMap<UUID, Long>();
+    private final Map<UUID, Long> cooldownFeedbackAt = new HashMap<UUID, Long>();
     private final Map<String, Long> lastRenderErrorAt = new HashMap<String, Long>();
 
     public SignWallService(JavaPlugin plugin, SignStore store, SignsPlatform platform) {
@@ -109,7 +119,12 @@ public final class SignWallService {
         this.renderer = new SignRenderer(config, platform);
         forcefieldCooldown.clear();
         clickCooldown.clear();
+        cooldownFeedbackAt.clear();
         lastRenderErrorAt.clear();
+        fleetUpdatePending.set(false);
+        pendingFleetSnapshot.set(null);
+        fleetUpdateUseCache.set(false);
+        lastFleetUpdateAtMs = 0L;
 
         if (!bukkitFleetEventsActive && fleet != null && config != null && config.enabled()) {
             attachFleetListener();
@@ -123,6 +138,9 @@ public final class SignWallService {
     public void shutdown() {
         detachFleetListener();
         stopTasks();
+        fleetUpdatePending.set(false);
+        pendingFleetSnapshot.set(null);
+        fleetUpdateUseCache.set(false);
     }
 
     private void attachFleetListener() {
@@ -132,15 +150,11 @@ public final class SignWallService {
         Consumer<FleetSnapshot> listener = new Consumer<FleetSnapshot>() {
             @Override
             public void accept(final FleetSnapshot snapshot) {
-                if (config == null || !config.enabled() || store.isEmpty()) {
+                SignsConfig cfg = config;
+                if (cfg == null || !cfg.enabled() || store.isEmpty()) {
                     return;
                 }
-                scheduler.runSync(new Runnable() {
-                    @Override
-                    public void run() {
-                        onFleetUpdate(snapshot);
-                    }
-                });
+                scheduleCoalescedFleetUpdate(snapshot);
             }
         };
         fleetListener = listener;
@@ -154,14 +168,62 @@ public final class SignWallService {
         fleetListener = null;
     }
 
+    private void scheduleCoalescedFleetUpdate(FleetSnapshot snapshot) {
+        if (snapshot != null) {
+            pendingFleetSnapshot.set(snapshot);
+            fleetUpdateUseCache.set(false);
+        } else if (pendingFleetSnapshot.get() == null) {
+            fleetUpdateUseCache.set(true);
+        }
+        if (!fleetUpdatePending.compareAndSet(false, true)) {
+            return;
+        }
+        boolean scheduled = scheduler.runSync(new Runnable() {
+            @Override
+            public void run() {
+                drainCoalescedFleetUpdate();
+            }
+        });
+        if (!scheduled) {
+            fleetUpdatePending.set(false);
+            pendingFleetSnapshot.set(null);
+            fleetUpdateUseCache.set(false);
+        }
+    }
+
+    private void drainCoalescedFleetUpdate() {
+        fleetUpdatePending.set(false);
+        FleetSnapshot latest = pendingFleetSnapshot.getAndSet(null);
+        boolean useCache = fleetUpdateUseCache.getAndSet(false);
+        SignsConfig cfg = this.config;
+        if (cfg == null || !cfg.enabled() || store.isEmpty()) {
+            return;
+        }
+        lastFleetUpdateAtMs = System.currentTimeMillis();
+        if (latest != null) {
+            reassignAndRender(latest.groups());
+        } else if (useCache) {
+            reassignAndRender();
+        }
+    }
+
     /**
      * Called on the primary thread whenever Aero pushes a changed fleet snapshot
      * (via {@code AeroFleetUpdateEvent} or the {@link AeroFleetService} listener fallback).
+     * Coalesces rapid bursts so an event storm can never stall the main thread.
      */
     public void onFleetUpdate(FleetSnapshot snapshot) {
-        if (config == null || !config.enabled() || store.isEmpty()) {
+        SignsConfig cfg = this.config;
+        if (cfg == null || !cfg.enabled() || store.isEmpty()) {
             return;
         }
+        long now = System.currentTimeMillis();
+        if (fleetUpdatePending.get()
+                || (lastFleetUpdateAtMs > 0L && now - lastFleetUpdateAtMs < FLEET_EVENT_COALESCE_MS)) {
+            scheduleCoalescedFleetUpdate(snapshot);
+            return;
+        }
+        lastFleetUpdateAtMs = now;
         if (snapshot != null) {
             reassignAndRender(snapshot.groups());
         } else {
@@ -174,7 +236,8 @@ public final class SignWallService {
      */
     public void onDrainEvent(boolean draining) {
         this.localDraining = draining;
-        if (config == null || !config.enabled() || store.isEmpty()) {
+        SignsConfig cfg = this.config;
+        if (cfg == null || !cfg.enabled() || store.isEmpty()) {
             return;
         }
         reassignAndRender();
@@ -283,16 +346,17 @@ public final class SignWallService {
     }
 
     public void onChunkLoad(String worldName, int chunkX, int chunkZ) {
-        if (renderer == null || store.isEmpty()) {
+        SignRenderer currentRenderer = this.renderer;
+        if (currentRenderer == null || worldName == null || store.isEmpty()) {
             return;
         }
-        renderer.invalidateChunk(worldName, chunkX, chunkZ, store.all());
-        for (ManagedSign sign : store.all()) {
-            if (worldName.equals(sign.world())
-                    && (sign.x() >> 4) == chunkX
-                    && (sign.z() >> 4) == chunkZ) {
-                paintSign(sign, false);
-            }
+        List<ManagedSign> chunkSigns = store.inChunk(worldName, chunkX, chunkZ);
+        if (chunkSigns.isEmpty()) {
+            return;
+        }
+        for (ManagedSign sign : chunkSigns) {
+            currentRenderer.invalidate(sign.key());
+            paintSign(sign, false);
         }
     }
 
@@ -302,6 +366,15 @@ public final class SignWallService {
         }
         forcefieldCooldown.remove(playerId);
         clickCooldown.remove(playerId);
+        cooldownFeedbackAt.remove(playerId);
+    }
+
+    /**
+     * Persist {@link SignStore} off the main thread when the scheduler is active, falling back
+     * to synchronous save if the plugin is disabling or in unit tests.
+     */
+    public void saveStoreAsync() {
+        store.saveAsync(scheduler);
     }
 
     public boolean scheduleSyncIfEnabled(Runnable task) {
@@ -399,10 +472,11 @@ public final class SignWallService {
         if (player == null || sign == null) {
             return false;
         }
-        return evaluateConnect(
+        return handleClick(
                 player.getUniqueId(),
                 player.hasPermission(PERMISSION_JOIN_FULL),
-                sign
+                sign,
+                System.currentTimeMillis()
         ).isConnected();
     }
 
@@ -415,13 +489,16 @@ public final class SignWallService {
         if (player == null || sign == null) {
             return SignClickOutcome.DENIED;
         }
+        long nowMs = System.currentTimeMillis();
         SignClickOutcome outcome = handleClick(
                 player.getUniqueId(),
                 player.hasPermission(PERMISSION_JOIN_FULL),
                 sign,
-                System.currentTimeMillis()
+                nowMs
         );
-        sendClickFeedback(player, sign, outcome);
+        if (outcome != SignClickOutcome.COOLDOWN || shouldSendCooldownFeedback(player.getUniqueId(), nowMs)) {
+            sendClickFeedback(player, sign, outcome);
+        }
         return outcome;
     }
 
@@ -452,28 +529,129 @@ public final class SignWallService {
                 || state == SignLayoutState.SEARCHING) {
             return SignClickOutcome.DENIED;
         }
-        if (fleet == null || Strings.isBlank(sign.assignedProxyName())) {
+        AeroFleetService currentFleet = this.fleet;
+        String proxyName = sign.assignedProxyName();
+        if (currentFleet == null || !isValidProxyName(proxyName)) {
+            return SignClickOutcome.DENIED;
+        }
+        if (!isAssignedMemberAllowedForSign(currentFleet, sign, proxyName)) {
             return SignClickOutcome.DENIED;
         }
         if (state == SignLayoutState.FULL) {
-            if (sign.assignedJoinable()) {
-                return fleet.connectPlayer(playerId, sign.assignedProxyName())
-                        ? SignClickOutcome.CONNECTING
-                        : SignClickOutcome.DENIED;
+            SignsConfig cfg = this.config;
+            if (cfg == null || !cfg.vipJoinFull() || !hasVipJoinFull) {
+                return SignClickOutcome.FULL;
             }
-            if (config != null && config.vipJoinFull() && hasVipJoinFull) {
-                return fleet.connectPlayer(playerId, sign.assignedProxyName())
-                        ? SignClickOutcome.CONNECTING_VIP
-                        : SignClickOutcome.DENIED;
+            if (!sign.assignedJoinable() && !isCapacityFull(sign)) {
+                return SignClickOutcome.DENIED;
             }
-            return SignClickOutcome.FULL;
+            return currentFleet.connectPlayer(playerId, proxyName)
+                    ? SignClickOutcome.CONNECTING_VIP
+                    : SignClickOutcome.DENIED;
         }
         if (!sign.assignedJoinable()) {
             return SignClickOutcome.DENIED;
         }
-        return fleet.connectPlayer(playerId, sign.assignedProxyName())
+        return currentFleet.connectPlayer(playerId, proxyName)
                 ? SignClickOutcome.CONNECTING
                 : SignClickOutcome.DENIED;
+    }
+
+    static boolean isCapacityFull(ManagedSign sign) {
+        return sign != null && sign.assignedMax() > 0 && sign.assignedOnline() >= sign.assignedMax();
+    }
+
+    static boolean isValidProxyName(String proxyName) {
+        if (Strings.isBlank(proxyName)) {
+            return false;
+        }
+        String trimmed = proxyName.trim();
+        if (trimmed.length() > MAX_PROXY_NAME_LENGTH || !trimmed.equals(proxyName)) {
+            return false;
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')
+                    || c == '-'
+                    || c == '_'
+                    || c == '.';
+            if (!ok) {
+                return false;
+            }
+        }
+        return !trimmed.contains("..");
+    }
+
+    private static boolean isAssignedMemberAllowedForSign(
+            AeroFleetService currentFleet,
+            ManagedSign sign,
+            String proxyName
+    ) {
+        List<FleetGroupSnapshot> groups = currentFleet.listGroups();
+        if (groups == null || groups.isEmpty()) {
+            return true;
+        }
+        Map<String, FleetGroupSnapshot> exact = new HashMap<String, FleetGroupSnapshot>();
+        Map<String, FleetGroupSnapshot> lower = new HashMap<String, FleetGroupSnapshot>();
+        Set<String> ambiguous = new HashSet<String>();
+        for (FleetGroupSnapshot g : groups) {
+            if (g == null || Strings.isBlank(g.name())) {
+                continue;
+            }
+            if (!exact.containsKey(g.name())) {
+                exact.put(g.name(), g);
+            }
+            String lc = g.name().toLowerCase(Locale.ROOT);
+            FleetGroupSnapshot prev = lower.get(lc);
+            if (prev == null) {
+                lower.put(lc, g);
+            } else if (!g.name().equals(prev.name())) {
+                ambiguous.add(lc);
+            }
+        }
+        FleetGroupSnapshot targetGroup = SignAssignmentEngine.resolveGroup(
+                sign.targetGroup(),
+                exact,
+                lower,
+                ambiguous
+        );
+        if (targetGroup == null || targetGroup.members() == null) {
+            return false;
+        }
+        String expectedServerId = sign.assignedServerId();
+        for (FleetServerSnapshot member : targetGroup.members()) {
+            if (member == null) {
+                continue;
+            }
+            if (!proxyName.equals(member.proxyName())) {
+                continue;
+            }
+            if (expectedServerId != null && !expectedServerId.equals(member.id())) {
+                continue;
+            }
+            if (!SignAssignmentEngine.matchesMemberGroup(member, sign.targetGroup())) {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private boolean shouldSendCooldownFeedback(UUID playerId, long nowMs) {
+        if (playerId == null) {
+            return false;
+        }
+        if (cooldownFeedbackAt.size() > COOLDOWN_SWEEP_THRESHOLD) {
+            sweepExpired(cooldownFeedbackAt, nowMs, CLICK_COOLDOWN_MS);
+        }
+        Long last = cooldownFeedbackAt.get(playerId);
+        if (last != null && nowMs - last.longValue() < CLICK_COOLDOWN_MS) {
+            return false;
+        }
+        cooldownFeedbackAt.put(playerId, Long.valueOf(nowMs));
+        return true;
     }
 
     void sendClickFeedback(Player player, ManagedSign sign, SignClickOutcome outcome) {
@@ -679,7 +857,8 @@ public final class SignWallService {
             }
             Location center = loc.clone().add(0.5, 0.5 + ff.yOffset(), 0.5);
             for (Player player : loc.getWorld().getPlayers()) {
-                if (player.hasPermission(bypass) || player.hasPermission("aelion.signs.knockback.bypass")) {
+                if ((!Strings.isBlank(bypass) && player.hasPermission(bypass))
+                        || player.hasPermission("aelion.signs.knockback.bypass")) {
                     continue;
                 }
                 if (!inside(player.getLocation(), center, ff.shape(), radius, height)) {

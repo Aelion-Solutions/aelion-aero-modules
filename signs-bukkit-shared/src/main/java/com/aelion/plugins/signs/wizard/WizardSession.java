@@ -1,6 +1,7 @@
 package com.aelion.plugins.signs.wizard;
 
 import com.aelion.plugins.signs.config.SignsConfig;
+import com.aelion.plugins.signs.platform.SignsPlatform;
 import com.aelion.plugins.signs.util.Strings;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -188,7 +189,13 @@ public final class WizardSession {
     }
 
     public String actionBarText() {
-        String header = "&bWizard &7[&f" + targetGroup + "&7|&e" + displayLayout() + "&7] ";
+        return actionBarText(null);
+    }
+
+    public String actionBarText(SignsPlatform platform) {
+        String safeGroup = escape(platform, targetGroup);
+        String safeLayout = escape(platform, displayLayout());
+        String header = "&bWizard &7[&f" + safeGroup + "&7|&e" + safeLayout + "&7] ";
         switch (step) {
             case SELECT_CORNER_1:
                 return header + "&aClick Corner 1 sign &7(/signs wizard cancel)";
@@ -201,5 +208,12 @@ public final class WizardSession {
             default:
                 return header + "&a" + selectedSigns.size() + " selected &7— click signs, &e/signs wizard confirm";
         }
+    }
+
+    private static String escape(SignsPlatform platform, String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return platform == null ? raw : platform.escapeUntrustedText(raw);
     }
 }

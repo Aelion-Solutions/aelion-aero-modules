@@ -8,6 +8,9 @@ import com.aelion.plugins.signs.wizard.SignWallWizard;
 import java.lang.reflect.Method;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
+import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Sign;
@@ -18,7 +21,11 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.block.SignChangeEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -111,9 +118,9 @@ public final class SignInteractListener implements Listener {
         if (sign != null) {
             if (player != null && player.isSneaking() && player.hasPermission("aelion.signs.admin")) {
                 store.remove(sign.key());
-                store.save();
+                wall.saveStoreAsync();
                 wall.onSignsChanged();
-                platform.sendMessage(player, "&aRemoved managed sign for &e" + sign.targetGroup());
+                platform.sendMessage(player, "&aRemoved managed sign for &e" + escape(sign.targetGroup()));
                 return;
             }
             event.setCancelled(true);
@@ -123,11 +130,52 @@ public final class SignInteractListener implements Listener {
             return;
         }
 
-        if (isSupportingBlockForManagedWallSign(block)) {
+        if (isSupportingBlockForManagedSign(block)) {
             event.setCancelled(true);
             if (player != null && player.hasPermission("aelion.signs.admin")) {
-                platform.sendMessage(player, "&eCannot break block supporting a managed wall sign.");
+                platform.sendMessage(player, "&eCannot break block supporting a managed sign.");
             }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onSignChange(SignChangeEvent event) {
+        if (store.isEmpty()) {
+            return;
+        }
+        if (managedAt(event.getBlock()) != null) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockBurn(BlockBurnEvent event) {
+        if (store.isEmpty()) {
+            return;
+        }
+        Block block = event.getBlock();
+        if (managedAt(block) != null || isSupportingBlockForManagedSign(block)) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockPistonExtend(BlockPistonExtendEvent event) {
+        if (store.isEmpty()) {
+            return;
+        }
+        if (touchesProtectedBlock(event.getBlocks(), event.getDirection())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockPistonRetract(BlockPistonRetractEvent event) {
+        if (store.isEmpty()) {
+            return;
+        }
+        if (touchesProtectedBlock(event.getBlocks(), event.getDirection())) {
+            event.setCancelled(true);
         }
     }
 
@@ -206,29 +254,129 @@ public final class SignInteractListener implements Listener {
         Iterator<Block> it = blocks.iterator();
         while (it.hasNext()) {
             Block block = it.next();
-            if (managedAt(block) != null || isSupportingBlockForManagedWallSign(block)) {
+            if (managedAt(block) != null || isSupportingBlockForManagedSign(block)) {
                 it.remove();
             }
         }
     }
 
-    private boolean isSupportingBlockForManagedWallSign(Block candidateSupport) {
-        for (int i = 0; i < CARDINAL_FACES.length; i++) {
-            Block neighbor = candidateSupport.getRelative(CARDINAL_FACES[i]);
-            if (managedAt(neighbor) == null) {
-                continue;
+    private boolean touchesProtectedBlock(List<Block> movedBlocks, BlockFace direction) {
+        if (movedBlocks == null || movedBlocks.isEmpty()) {
+            return false;
+        }
+        for (Block block : movedBlocks) {
+            if (managedAt(block) != null || isSupportingBlockForManagedSign(block)) {
+                return true;
             }
-            BlockFace attached = platform.getWallSignAttachedFace(neighbor);
-            if (attached != null) {
-                Block support = neighbor.getRelative(attached);
-                if (support.getX() == candidateSupport.getX()
-                        && support.getY() == candidateSupport.getY()
-                        && support.getZ() == candidateSupport.getZ()) {
-                    return true;
+            if (direction != null) {
+                World world = block.getWorld();
+                int dx = block.getX() + direction.getModX();
+                int dz = block.getZ() + direction.getModZ();
+                if (world != null && world.isChunkLoaded(dx >> 4, dz >> 4)) {
+                    Block dest = block.getRelative(direction);
+                    if (managedAt(dest) != null) {
+                        return true;
+                    }
                 }
             }
         }
         return false;
+    }
+
+    boolean isSupportingBlockForManagedSign(Block candidateSupport) {
+        if (candidateSupport == null) {
+            return false;
+        }
+        World world = candidateSupport.getWorld();
+        if (world == null) {
+            return false;
+        }
+        String worldName = world.getName();
+        int cx = candidateSupport.getX();
+        int cy = candidateSupport.getY();
+        int cz = candidateSupport.getZ();
+
+        // 1. Standing sign resting on top of candidateSupport
+        if (store.getAt(worldName, cx, cy + 1, cz) != null) {
+            Block above = candidateSupport.getRelative(BlockFace.UP);
+            if (isStandingSignBlock(above)) {
+                return true;
+            }
+        }
+
+        // 2. Ceiling hanging sign suspended beneath candidateSupport
+        if (store.getAt(worldName, cx, cy - 1, cz) != null) {
+            Block below = candidateSupport.getRelative(BlockFace.DOWN);
+            if (isCeilingHangingSignBlock(below)) {
+                return true;
+            }
+        }
+
+        // 3. Wall-mounted sign or wall hanging sign attached to a horizontal face of candidateSupport
+        for (int i = 0; i < CARDINAL_FACES.length; i++) {
+            BlockFace face = CARDINAL_FACES[i];
+            int nx = cx + face.getModX();
+            int nz = cz + face.getModZ();
+            if (store.getAt(worldName, nx, cy, nz) == null) {
+                continue;
+            }
+            if (!world.isChunkLoaded(nx >> 4, nz >> 4)) {
+                continue;
+            }
+            Block neighbor = candidateSupport.getRelative(face);
+            BlockFace attached = platform == null ? null : platform.getWallSignAttachedFace(neighbor);
+            if (attached != null) {
+                if (nx + attached.getModX() == cx
+                        && attached.getModY() == 0
+                        && nz + attached.getModZ() == cz) {
+                    return true;
+                }
+            } else if (isWallHangingSignBlock(neighbor)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isStandingSignBlock(Block block) {
+        if (block == null) {
+            return false;
+        }
+        if (platform != null && platform.getWallSignAttachedFace(block) != null) {
+            return false;
+        }
+        Material type = block.getType();
+        if (type == null) {
+            return true;
+        }
+        String name = type.name().toUpperCase(Locale.ROOT);
+        if (name.contains("WALL_") || name.contains("HANGING_")) {
+            return false;
+        }
+        return name.contains("SIGN");
+    }
+
+    private static boolean isCeilingHangingSignBlock(Block block) {
+        if (block == null || block.getType() == null) {
+            return false;
+        }
+        String name = block.getType().name().toUpperCase(Locale.ROOT);
+        return name.contains("HANGING_SIGN") && !name.contains("WALL_HANGING_SIGN");
+    }
+
+    private static boolean isWallHangingSignBlock(Block block) {
+        if (block == null || block.getType() == null) {
+            return false;
+        }
+        String name = block.getType().name().toUpperCase(Locale.ROOT);
+        return name.contains("WALL_HANGING_SIGN");
+    }
+
+    private String escape(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return platform == null ? raw : platform.escapeUntrustedText(raw);
     }
 
     private ManagedSign managedAt(Block block) {

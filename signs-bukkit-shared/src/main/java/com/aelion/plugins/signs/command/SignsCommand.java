@@ -60,7 +60,7 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
         }
         if (args.length == 0) {
             platform.sendMessage(sender,
-                    "&e/" + label + " create <group> [filter] [layout=<name>] &7| wizard <group> [layout] | layout <name> | layouts | remove | removeall | cleanup [world] | verify [--prune] | reload | debug [group]");
+                    "&e/" + escape(label) + " create <group> [filter] [layout=<name>] &7| wizard <group> [layout] | layout <name> | layouts | remove | removeall | cleanup [world] | verify [--prune] | reload | debug [group]");
             return true;
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
@@ -76,7 +76,7 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
             remove(sender);
         } else if ("removeall".equals(sub)) {
             int n = store.removeAll();
-            store.save();
+            wall.saveStoreAsync();
             wall.onSignsChanged();
             platform.sendMessage(sender, "&aRemoved &f" + n + " &asigns");
         } else if ("cleanup".equals(sub)) {
@@ -143,18 +143,18 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
                 target.getZ()
         );
         if (existing != null) {
-            platform.sendMessage(sender, "&cThat sign is already registered for &e" + existing.targetGroup());
+            platform.sendMessage(sender, "&cThat sign is already registered for &e" + escape(existing.targetGroup()));
             return;
         }
         ManagedSign created = ManagedSign.fromLocation(target.getLocation(), group, filter, layout);
         store.put(created);
-        store.save();
+        wall.saveStoreAsync();
         wall.invalidateSign(created.key());
         wall.onSignsChanged();
         platform.sendMessage(
                 sender,
-                "&aCreated sign for group &e" + group
-                        + (created.layoutName() == null ? "" : " &7[layout: &f" + created.layoutName() + "&7]")
+                "&aCreated sign for group &e" + escape(group)
+                        + (created.layoutName() == null ? "" : " &7[layout: &f" + escape(created.layoutName()) + "&7]")
         );
     }
 
@@ -168,10 +168,11 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
             return;
         }
         Player player = (Player) sender;
+        String safeLabel = escape(label);
         if (args.length < 2) {
             platform.sendMessage(
                     sender,
-                    "&eUsage: /" + label + " wizard <group> [layout] [grid|click] &7| confirm | undo | cancel | mode <grid|click> | layout <name> | status"
+                    "&eUsage: /" + safeLabel + " wizard <group> [layout] [grid|click] &7| confirm | undo | cancel | mode <grid|click> | layout <name> | status"
             );
             return;
         }
@@ -198,7 +199,7 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
         }
         if ("mode".equals(sub)) {
             if (args.length < 3) {
-                platform.sendMessage(sender, "&cUsage: /" + label + " wizard mode <grid|click>");
+                platform.sendMessage(sender, "&cUsage: /" + safeLabel + " wizard mode <grid|click>");
                 return;
             }
             WizardMode mode = "click".equalsIgnoreCase(args[2]) ? WizardMode.CLICK : WizardMode.GRID;
@@ -207,7 +208,7 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
         }
         if ("layout".equals(sub)) {
             if (args.length < 3) {
-                platform.sendMessage(sender, "&cUsage: /" + label + " wizard layout <name|default>");
+                platform.sendMessage(sender, "&cUsage: /" + safeLabel + " wizard layout <name|default>");
                 return;
             }
             wizard.sendFeedback(player, wizard.setLayout(player.getUniqueId(), args[2], now));
@@ -278,18 +279,18 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
         }
         ManagedSign updated = existing.withLayout(layout);
         store.put(updated);
-        store.save();
+        wall.saveStoreAsync();
         wall.invalidateSign(updated.key());
         wall.onSignsChanged();
         platform.sendMessage(
                 sender,
                 "&aUpdated sign layout to &e"
-                        + (updated.layoutName() == null ? SignsConfig.DEFAULT_LAYOUT : updated.layoutName())
+                        + escape(updated.layoutName() == null ? SignsConfig.DEFAULT_LAYOUT : updated.layoutName())
         );
     }
 
     private void listLayouts(CommandSender sender) {
-        platform.sendMessage(sender, "&6Available sign layouts: &f" + String.join(", ", wall.availableLayoutNames()));
+        platform.sendMessage(sender, "&6Available sign layouts: &f" + formatEscapedList(wall.availableLayoutNames()));
     }
 
     private boolean validateLayoutOrNotify(CommandSender sender, String layout) {
@@ -303,7 +304,7 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
         if (cfg != null && !cfg.hasTemplate(layout)) {
             platform.sendMessage(
                     sender,
-                    "&cUnknown layout &e" + layout + "&c. Available: &f" + String.join(", ", wall.availableLayoutNames())
+                    "&cUnknown layout &e" + escape(layout) + "&c. Available: &f" + formatEscapedList(wall.availableLayoutNames())
             );
             return false;
         }
@@ -326,7 +327,7 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
             platform.sendMessage(sender, "&cThat block is not a managed sign");
             return;
         }
-        store.save();
+        wall.saveStoreAsync();
         wall.onSignsChanged();
         platform.sendMessage(sender, "&aRemoved managed sign");
     }
@@ -340,9 +341,9 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
             return;
         }
         int n = store.removeWorld(world);
-        store.save();
+        wall.saveStoreAsync();
         wall.onSignsChanged();
-        platform.sendMessage(sender, "&aRemoved &f" + n + " &asigns in &e" + world);
+        platform.sendMessage(sender, "&aRemoved &f" + n + " &asigns in &e" + escape(world));
     }
 
     private void verify(CommandSender sender, String label, String[] args) {
@@ -354,9 +355,29 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
             }
         }
         SignWallVerifier.Report report = wall.verify(prune);
-        for (String line : report.formatLines(label, prune)) {
+        for (String line : report.formatLines(label, prune, platform)) {
             platform.sendMessage(sender, line);
         }
+    }
+
+    private String escape(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return platform == null ? raw : platform.escapeUntrustedText(raw);
+    }
+
+    private String formatEscapedList(Collection<String> items) {
+        StringBuilder sb = new StringBuilder();
+        boolean first = true;
+        for (String item : items) {
+            if (!first) {
+                sb.append(", ");
+            }
+            sb.append(escape(item));
+            first = false;
+        }
+        return sb.toString();
     }
 
     @Override

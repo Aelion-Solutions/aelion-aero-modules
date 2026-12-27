@@ -40,11 +40,25 @@ public final class SignAssignmentEngine {
     }
 
     public void reassign(Iterable<ManagedSign> signs, List<FleetGroupSnapshot> groups) {
-        Map<String, FleetGroupSnapshot> groupsByName = new HashMap<String, FleetGroupSnapshot>();
+        Map<String, FleetGroupSnapshot> groupsExact = new HashMap<String, FleetGroupSnapshot>();
+        Map<String, FleetGroupSnapshot> groupsByLower = new HashMap<String, FleetGroupSnapshot>();
+        Set<String> ambiguousLower = new HashSet<String>();
         if (groups != null) {
             for (FleetGroupSnapshot group : groups) {
-                if (group != null && group.name() != null) {
-                    groupsByName.put(group.name().toLowerCase(Locale.ROOT), group);
+                if (group == null || Strings.isBlank(group.name())) {
+                    continue;
+                }
+                String exact = group.name();
+                if (!groupsExact.containsKey(exact)) {
+                    groupsExact.put(exact, group);
+                }
+                String lower = exact.toLowerCase(Locale.ROOT);
+                FleetGroupSnapshot prev = groupsByLower.get(lower);
+                if (prev == null) {
+                    groupsByLower.put(lower, group);
+                } else if (!exact.equals(prev.name())) {
+                    // Distinct-case groups share the same lowercase key; do not let one overwrite the other.
+                    ambiguousLower.add(lower);
                 }
             }
         }
@@ -75,7 +89,7 @@ public final class SignAssignmentEngine {
         });
 
         for (ManagedSign sign : ordered) {
-            FleetGroupSnapshot group = groupsByName.get(sign.targetGroup().toLowerCase(Locale.ROOT));
+            FleetGroupSnapshot group = resolveGroup(sign.targetGroup(), groupsExact, groupsByLower, ambiguousLower);
             if (group == null) {
                 sign.clearAssignment();
                 continue;
@@ -95,7 +109,7 @@ public final class SignAssignmentEngine {
             if (sign.assignedServerId() != null) {
                 continue;
             }
-            FleetGroupSnapshot group = groupsByName.get(sign.targetGroup().toLowerCase(Locale.ROOT));
+            FleetGroupSnapshot group = resolveGroup(sign.targetGroup(), groupsExact, groupsByLower, ambiguousLower);
             if (group == null) {
                 continue;
             }
@@ -119,19 +133,54 @@ public final class SignAssignmentEngine {
         }
     }
 
+    static FleetGroupSnapshot resolveGroup(
+            String targetGroup,
+            Map<String, FleetGroupSnapshot> groupsExact,
+            Map<String, FleetGroupSnapshot> groupsByLower,
+            Set<String> ambiguousLower
+    ) {
+        if (Strings.isBlank(targetGroup)) {
+            return null;
+        }
+        FleetGroupSnapshot exact = groupsExact.get(targetGroup);
+        if (exact != null) {
+            return exact;
+        }
+        String lower = targetGroup.toLowerCase(Locale.ROOT);
+        if (ambiguousLower.contains(lower)) {
+            return null;
+        }
+        return groupsByLower.get(lower);
+    }
+
+    static boolean matchesMemberGroup(FleetServerSnapshot member, String targetGroup) {
+        if (member == null || Strings.isBlank(targetGroup)) {
+            return false;
+        }
+        String memberGroup = member.groupName();
+        if (Strings.isBlank(memberGroup)) {
+            return true;
+        }
+        return memberGroup.trim().equalsIgnoreCase(targetGroup.trim());
+    }
+
     private void apply(ManagedSign sign, FleetServerSnapshot member) {
         SignLayoutState state = deriveMemberState(member);
         if (state == SignLayoutState.FULL && config.switchToSearchingWhenFull()) {
             sign.clearAssignment();
             return;
         }
+        String safeProxyName = SignWallService.isValidProxyName(member.proxyName())
+                ? member.proxyName().trim()
+                : null;
+        boolean joinable = safeProxyName != null && member.joinable();
         sign.assign(
                 member.id(),
-                member.proxyName(),
+                safeProxyName,
                 member.name(),
                 member.currentPlayers(),
                 member.maxPlayers(),
-                member.joinable(),
+                joinable,
                 member.motd(),
                 member.customState(),
                 state.configKey()
@@ -160,6 +209,9 @@ public final class SignAssignmentEngine {
 
     private boolean isDisplayCandidate(FleetServerSnapshot member, ManagedSign sign) {
         if (member == null || Strings.isBlank(member.id())) {
+            return false;
+        }
+        if (!matchesMemberGroup(member, sign.targetGroup())) {
             return false;
         }
         SignLayoutState state = deriveMemberState(member);
