@@ -486,7 +486,7 @@ public final class SignWallService {
         }
         ClickFeedbackConfig.Entry entry = feedbackEntry(feedback, outcome);
         if (feedback.actionBarEnabled() && !Strings.isBlank(entry.message())) {
-            platform.sendActionBar(player, formatClickMessage(entry.message(), sign));
+            platform.sendActionBar(player, formatClickMessage(entry.message(), sign, platform));
         }
         if (feedback.soundEnabled() && !Strings.isBlank(entry.sound()) && entry.volume() > 0.0f) {
             platform.playSound(player, entry.sound(), entry.volume(), entry.pitch());
@@ -514,17 +514,29 @@ public final class SignWallService {
     }
 
     static String formatClickMessage(String template, ManagedSign sign) {
+        return formatClickMessage(template, sign, null);
+    }
+
+    static String formatClickMessage(String template, ManagedSign sign, SignsPlatform platform) {
         Map<String, String> values = new HashMap<String, String>();
-        values.put("name", sign.assignedDisplayName() == null ? sign.targetGroup() : sign.assignedDisplayName());
-        values.put("group", sign.targetGroup());
+        values.put("name", escapeText(platform, sign.assignedDisplayName() == null ? sign.targetGroup() : sign.assignedDisplayName()));
+        values.put("group", escapeText(platform, sign.targetGroup()));
         values.put("online", String.valueOf(sign.assignedOnline()));
         values.put("max", String.valueOf(sign.assignedMax()));
-        values.put("status", sign.wallState() == null ? "searching" : sign.wallState());
-        values.put("state", sign.assignedCustomState() == null
+        values.put("status", escapeText(platform, sign.wallState() == null ? "searching" : sign.wallState()));
+        values.put("state", escapeText(platform, sign.assignedCustomState() == null
                 ? (sign.wallState() == null ? "searching" : sign.wallState())
-                : sign.assignedCustomState());
-        values.put("motd", sign.assignedMotd() == null ? "" : sign.assignedMotd());
+                : sign.assignedCustomState()));
+        values.put("custom_state", escapeText(platform, sign.assignedCustomState() == null ? "" : sign.assignedCustomState()));
+        values.put("motd", escapeText(platform, sign.assignedMotd() == null ? "" : sign.assignedMotd()));
         return Placeholders.apply(template, values);
+    }
+
+    private static String escapeText(SignsPlatform platform, String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return platform == null ? raw : platform.escapeUntrustedText(raw);
     }
 
     /**
@@ -601,8 +613,8 @@ public final class SignWallService {
             if (want != null && (group.name() == null || !group.name().toLowerCase(Locale.ROOT).equals(want))) {
                 continue;
             }
-            lines.add("&6Group &f" + group.name()
-                    + " &7live=&f" + group.liveStatus()
+            lines.add("&6Group &f" + escapeText(platform, group.name())
+                    + " &7live=&f" + escapeText(platform, group.liveStatus())
                     + " &7players=&f" + group.currentPlayers() + "/" + group.maxPlayers()
                     + " &7members=&f" + group.memberCount());
             MemberFilterSpec filter = config == null
@@ -610,18 +622,18 @@ public final class SignWallService {
                     : config.memberFilterFor(group.name());
             for (FleetServerSnapshot m : group.members()) {
                 String explain = filter.explain(m);
-                lines.add("  &7- &f" + m.name()
-                        + " &7id=&f" + m.id()
-                        + " &7live=&f" + m.liveStatus()
-                        + " &7state=&f" + (m.customState() == null ? "-" : m.customState())
+                lines.add("  &7- &f" + escapeText(platform, m.name())
+                        + " &7id=&f" + escapeText(platform, m.id())
+                        + " &7live=&f" + escapeText(platform, m.liveStatus())
+                        + " &7state=&f" + (m.customState() == null ? "-" : escapeText(platform, m.customState()))
                         + " &7joinable=&f" + m.joinable()
                         + " &7players=&f" + m.currentPlayers() + "/" + m.maxPlayers()
-                        + " &7motd=&f" + (m.motd() == null ? "(none)" : m.motd())
-                        + " &7filter=&f" + explain);
+                        + " &7motd=&f" + (m.motd() == null ? "(none)" : escapeText(platform, m.motd()))
+                        + " &7filter=&f" + escapeText(platform, explain));
             }
         }
         if (want != null && lines.size() <= (fleet.isConfigured() ? 0 : 1)) {
-            lines.add("&cNo group named &e" + groupFilter);
+            lines.add("&cNo group named &e" + escapeText(platform, groupFilter));
         } else if (groups == 0) {
             lines.add("&eNo groups from Aero (cache empty?)");
         }
@@ -633,11 +645,11 @@ public final class SignWallService {
             if (want != null && !sign.targetGroup().toLowerCase(Locale.ROOT).equals(want)) {
                 continue;
             }
-            lines.add("  &7sign &f" + sign.key()
-                    + " &7group=&f" + sign.targetGroup()
-                    + " &7layout=&f" + (sign.layoutName() == null ? SignsConfig.DEFAULT_LAYOUT : sign.layoutName())
-                    + " &7state=&f" + sign.wallState()
-                    + " &7assigned=&f" + (sign.assignedServerId() == null ? "-" : sign.assignedDisplayName())
+            lines.add("  &7sign &f" + escapeText(platform, sign.key())
+                    + " &7group=&f" + escapeText(platform, sign.targetGroup())
+                    + " &7layout=&f" + escapeText(platform, sign.layoutName() == null ? SignsConfig.DEFAULT_LAYOUT : sign.layoutName())
+                    + " &7state=&f" + escapeText(platform, sign.wallState())
+                    + " &7assigned=&f" + (sign.assignedServerId() == null ? "-" : escapeText(platform, sign.assignedDisplayName()))
                     + " &7joinable=&f" + sign.assignedJoinable());
         }
         return lines;

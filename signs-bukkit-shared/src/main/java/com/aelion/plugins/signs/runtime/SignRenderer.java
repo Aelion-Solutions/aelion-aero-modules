@@ -220,15 +220,15 @@ public final class SignRenderer {
         SignLayoutFrame frame = holder.frameAt(frameIndex);
 
         Map<String, String> values = new HashMap<String, String>();
-        values.put("name", managed.assignedDisplayName() == null ? managed.targetGroup() : managed.assignedDisplayName());
-        values.put("group", managed.targetGroup());
+        values.put("name", escapeUntrusted(managed.assignedDisplayName() == null ? managed.targetGroup() : managed.assignedDisplayName()));
+        values.put("group", escapeUntrusted(managed.targetGroup()));
         values.put("online", String.valueOf(managed.assignedOnline()));
         values.put("max", String.valueOf(managed.assignedMax()));
         values.put("status", state.configKey());
-        values.put("state", managed.assignedCustomState() == null ? state.configKey() : managed.assignedCustomState());
-        values.put("custom_state", managed.assignedCustomState() == null ? "" : managed.assignedCustomState());
-        values.put("motd", managed.assignedMotd() == null ? "" : managed.assignedMotd());
-        values.put("layout", managed.layoutName() == null ? SignsConfig.DEFAULT_LAYOUT : managed.layoutName());
+        values.put("state", escapeUntrusted(managed.assignedCustomState() == null ? state.configKey() : managed.assignedCustomState()));
+        values.put("custom_state", escapeUntrusted(managed.assignedCustomState() == null ? "" : managed.assignedCustomState()));
+        values.put("motd", escapeUntrusted(managed.assignedMotd() == null ? "" : managed.assignedMotd()));
+        values.put("layout", escapeUntrusted(managed.layoutName() == null ? SignsConfig.DEFAULT_LAYOUT : managed.layoutName()));
 
         String[] lines = new String[4];
         for (int i = 0; i < 4; i++) {
@@ -248,6 +248,13 @@ public final class SignRenderer {
             renderCache.put(managed.key(), next);
         }
         return wrote;
+    }
+
+    private String escapeUntrusted(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return platform == null ? raw : platform.escapeUntrustedText(raw);
     }
 
     private static void pruneMap(Map<String, ?> map, Set<String> activeKeys) {

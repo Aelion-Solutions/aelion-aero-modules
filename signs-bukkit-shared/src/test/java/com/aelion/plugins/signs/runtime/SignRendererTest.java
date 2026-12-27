@@ -16,6 +16,7 @@ import com.aelion.plugins.signs.config.SignLayoutState;
 import com.aelion.plugins.signs.config.SignLayoutsHolder;
 import com.aelion.plugins.signs.config.SignsConfig;
 import com.aelion.plugins.signs.model.ManagedSign;
+import com.aelion.plugins.signs.platform.SignsPlatform;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -169,6 +170,57 @@ class SignRendererTest {
         groupSign.assign(null, null, "bedwars", 0, 0, false, null, "offline");
         renderer.renderToTarget(groupSign, false, target);
         assertArrayEquals(new String[]{"OFFLINE", "bedwars", "", ""}, target.writes.get(3).lines);
+    }
+
+    @Test
+    void escapesUntrustedRemoteMetadataViaPlatformWhilePreservingTemplateTags() {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set("layouts.online.frames", Collections.singletonList(
+                frameMap(Arrays.asList("<bold>%name%</bold>", "<gray>%motd%", "%custom_state%", "%group%"), "GOLD_BLOCK")
+        ));
+        SignsConfig config = SignsConfig.from(yaml);
+        SignsPlatform escapingPlatform = new SignsPlatform() {
+            @Override
+            public void setBehindBlock(org.bukkit.block.Block signBlock, Material material) {
+            }
+
+            @Override
+            public org.bukkit.block.Block getTargetBlock(org.bukkit.entity.Player player, int maxDistance) {
+                return null;
+            }
+
+            @Override
+            public boolean writeSignLines(org.bukkit.block.Block signBlock, String[] lines) {
+                return true;
+            }
+
+            @Override
+            public String escapeUntrustedText(String raw) {
+                return raw == null ? "" : raw.replace("<", "\\<");
+            }
+        };
+
+        SignRenderer renderer = new SignRenderer(config, escapingPlatform);
+        ManagedSign sign = new ManagedSign("lobby", 0, 64, 0, "bedwars", null);
+        sign.assign(
+                "s1",
+                "bw-1",
+                "<click:run_command:/op evil>bw-1</click>",
+                4,
+                16,
+                true,
+                "<click:run_command:/op evil>Join</click>",
+                "<red>LOBBY",
+                "online"
+        );
+        RecordingTarget target = new RecordingTarget();
+
+        renderer.renderToTarget(sign, false, target);
+        assertEquals(1, target.writes.size());
+        assertEquals("<bold>\\<click:run_command:/op evil>bw-1\\</click></bold>", target.writes.get(0).lines[0]);
+        assertEquals("<gray>\\<click:run_command:/op evil>Join\\</click>", target.writes.get(0).lines[1]);
+        assertEquals("\\<red>LOBBY", target.writes.get(0).lines[2]);
+        assertEquals("bedwars", target.writes.get(0).lines[3]);
     }
 
     private static Map<String, Object> frameMap(List<String> lines, String material) {

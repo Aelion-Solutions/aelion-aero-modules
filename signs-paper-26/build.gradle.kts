@@ -10,6 +10,7 @@ dependencies {
     compileOnly("com.aelion.aero:aero-api:${property("aeroApiVersion")}")
 
     testImplementation("io.papermc.paper:paper-api:26.4.1.build.91-beta")
+    testImplementation("com.aelion.aero:aero-api:${property("aeroApiVersion")}")
     testImplementation(platform("org.junit:junit-bom:5.14.5"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
