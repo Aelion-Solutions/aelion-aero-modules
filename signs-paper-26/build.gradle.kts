@@ -5,11 +5,11 @@ java {
 }
 
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:26.4.1.build.90-beta")
+    compileOnly("io.papermc.paper:paper-api:26.4.1.build.91-beta")
     implementation(project(":signs-bukkit-shared"))
     compileOnly("com.aelion.aero:aero-api:${property("aeroApiVersion")}")
 
-    testImplementation("io.papermc.paper:paper-api:26.4.1.build.90-beta")
+    testImplementation("io.papermc.paper:paper-api:26.4.1.build.91-beta")
     testImplementation(platform("org.junit:junit-bom:5.14.5"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
