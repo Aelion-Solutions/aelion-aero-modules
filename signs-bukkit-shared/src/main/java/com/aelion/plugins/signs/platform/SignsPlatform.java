@@ -73,12 +73,46 @@ public interface SignsPlatform {
     }
 
     /**
-     * Escape untrusted remote fleet metadata (e.g. server MOTD, display name, group name,
-     * custom state) before substituting placeholders into templates or admin chat lines.
-     * Paper implementations escape MiniMessage tags via {@code MiniMessage.miniMessage().escapeTags(...)}.
+     * Escape untrusted remote fleet metadata or user-supplied arguments (e.g. server MOTD,
+     * display name, group name, custom state, layout, filter) before substituting placeholders
+     * into templates or admin chat lines.
+     *
+     * <p>Paper implementations escape MiniMessage and legacy formatting codes; legacy Bukkit
+     * bands neutralize line breaks, control characters, and raw {@code §} sequences.
      */
     default String escapeUntrustedText(String raw) {
-        return raw == null ? "" : raw;
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        int len = raw.length();
+        StringBuilder out = new StringBuilder(len);
+        for (int i = 0; i < len; i++) {
+            char c = raw.charAt(i);
+            if (c == '\r') {
+                if (i + 1 < len && raw.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                out.append(' ');
+            } else if (c == '\n' || c == '\t') {
+                out.append(' ');
+            } else if (c < 0x20 || c == 0x7F) {
+                // Drop control chars
+            } else if (c == '\u00A7') {
+                if (i + 1 < len) {
+                    char next = Character.toLowerCase(raw.charAt(i + 1));
+                    if ((next >= '0' && next <= '9')
+                            || (next >= 'a' && next <= 'f')
+                            || (next >= 'k' && next <= 'o')
+                            || next == 'r'
+                            || next == 'x') {
+                        i++;
+                    }
+                }
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
     }
 
     /**

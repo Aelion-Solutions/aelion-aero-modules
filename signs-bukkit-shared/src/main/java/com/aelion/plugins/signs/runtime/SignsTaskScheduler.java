@@ -21,6 +21,10 @@ public interface SignsTaskScheduler {
 
     boolean runSync(Runnable task);
 
+    default boolean runAsync(Runnable task) {
+        return runSync(task);
+    }
+
     final class BukkitSchedulerAdapter implements SignsTaskScheduler {
 
         private final JavaPlugin plugin;
@@ -59,6 +63,19 @@ public interface SignsTaskScheduler {
             }
             try {
                 Bukkit.getScheduler().runTask(plugin, task);
+                return true;
+            } catch (IllegalPluginAccessException ignored) {
+                return false;
+            }
+        }
+
+        @Override
+        public boolean runAsync(Runnable task) {
+            if (!isEnabled() || task == null) {
+                return false;
+            }
+            try {
+                Bukkit.getScheduler().runTaskAsynchronously(plugin, task);
                 return true;
             } catch (IllegalPluginAccessException ignored) {
                 return false;

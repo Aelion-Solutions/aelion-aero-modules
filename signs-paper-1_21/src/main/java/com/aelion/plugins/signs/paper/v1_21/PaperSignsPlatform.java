@@ -6,6 +6,7 @@ import com.aelion.plugins.signs.util.Strings;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
@@ -43,6 +44,14 @@ public final class PaperSignsPlatform extends BlockDataSignsPlatform {
         BlockFace attachedFace = getWallSignAttachedFace(signBlock);
         if (attachedFace == null) {
             return;
+        }
+        World world = signBlock.getWorld();
+        if (world != null) {
+            int sx = signBlock.getX() + attachedFace.getModX();
+            int sz = signBlock.getZ() + attachedFace.getModZ();
+            if (!world.isChunkLoaded(sx >> 4, sz >> 4)) {
+                return;
+            }
         }
         Block support = signBlock.getRelative(attachedFace);
         if (support.getType() != material) {

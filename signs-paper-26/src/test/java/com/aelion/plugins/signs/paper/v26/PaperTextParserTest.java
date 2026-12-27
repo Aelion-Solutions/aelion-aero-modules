@@ -82,11 +82,15 @@ class PaperTextParserTest {
                 "<click:suggest_command:/stop>Suggest</click>",
                 "<hover:show_text:'<red>Spoof'>Hover</hover>",
                 "<insert:injected>Insert</insert>",
-                "<nbt:entity:@p:Pos>NBT</nbt>"
+                "<nbt:entity:@p:Pos>NBT</nbt>",
+                "<font:minecraft:alt>Font</font>",
+                "<selector:@a>Sel</selector>",
+                "<lang:multiplayer.disconnect.kicked>Trans</lang>"
         };
         for (String payload : payloads) {
             Component parsed = PaperTextParser.parse(payload);
             assertNoInteractiveEvents(parsed);
+            assertNull(parsed.font(), "Untrusted font tags must be blocked");
         }
     }
 
@@ -103,6 +107,60 @@ class PaperTextParserTest {
         assertTrue(plain.contains("<click:run_command:/op evil><red>Free OP</click>"),
                 "Escaped untrusted tags must render as literal text, got: " + plain);
         assertFalse(parsed.children().isEmpty(), "Admin template gradient formatting must remain intact");
+    }
+
+    @Test
+    void escapeTagsNeutralizesTrailingBackslashLegacyCodesHexAndNewlines() {
+        // 1. Trailing backslash must NOT escape the template's closing </bold> tag
+        String trailingBackslash = "Arena\\";
+        String wrapped = "<bold>" + PaperTextParser.escapeTags(trailingBackslash) + "</bold> suffix";
+        Component parsedBackslash = PaperTextParser.parse(wrapped);
+        assertEquals("Arena\\ suffix", PLAIN.serialize(parsedBackslash));
+        assertNoInteractiveEvents(parsedBackslash);
+        assertTrue(hasUnboldedText(parsedBackslash, " suffix"),
+                "Trailing backslash in untrusted text must not swallow </bold>");
+
+        // 2. Ampersand & section color/hex codes inside escaped untrusted text must NOT translate to color tags
+        String legacyInject = "&c&lSpoof &#ff0000Hex &x&1&2&3&4&5&6Spigot \u00A74Sec \u00A7#00ff00SecHex \u00A7x\u00A7a\u00A7b\u00A7c\u00A7d\u00A7e\u00A7fSecSpigot";
+        String escapedLegacy = PaperTextParser.escapeTags(legacyInject);
+        String mm = PaperTextParser.toMiniMessage(escapedLegacy);
+        assertFalse(mm.contains("<red>"), "Escaped &c must not translate to <red>: " + mm);
+        assertFalse(mm.contains("<bold>"), "Escaped &l must not translate to <bold>: " + mm);
+        assertFalse(mm.contains("<#ff0000>"), "Escaped &#ff0000 must not translate to hex tag: " + mm);
+        assertFalse(mm.contains("<#123456>"), "Escaped Spigot hex must not translate to hex tag: " + mm);
+        assertFalse(mm.contains("\u00A7"), "Raw section signs must be stripped from untrusted metadata: " + mm);
+
+        Component parsedLegacy = PaperTextParser.parse(escapedLegacy);
+        assertNull(parsedLegacy.color(), "Escaped legacy codes must not color the component");
+        assertEquals(TextDecoration.State.NOT_SET, parsedLegacy.decoration(TextDecoration.BOLD));
+        assertFalse(PLAIN.serialize(parsedLegacy).contains("\u00A7"));
+
+        // 3. Newlines / CR / NUL must be neutralized to prevent chat line forgery
+        String multiLine = "Line1\n[Admin] Fake\r\nLine3\u0000End";
+        String escapedLines = PaperTextParser.escapeTags(multiLine);
+        assertFalse(escapedLines.contains("\n"));
+        assertFalse(escapedLines.contains("\r"));
+        assertFalse(escapedLines.contains("\u0000"));
+        assertEquals("Line1 [Admin] Fake Line3End", PLAIN.serialize(PaperTextParser.parse(escapedLines)));
+    }
+
+    private static boolean hasUnboldedText(Component component, String target) {
+        return hasUnboldedText(component, target, false);
+    }
+
+    private static boolean hasUnboldedText(Component component, String target, boolean inheritedBold) {
+        TextDecoration.State state = component.decoration(TextDecoration.BOLD);
+        boolean bold = state == TextDecoration.State.TRUE || (state == TextDecoration.State.NOT_SET && inheritedBold);
+        if (!bold && component instanceof net.kyori.adventure.text.TextComponent tc
+                && tc.content().contains(target)) {
+            return true;
+        }
+        for (Component child : component.children()) {
+            if (hasUnboldedText(child, target, bold)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void assertNoInteractiveEvents(Component component) {

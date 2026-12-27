@@ -13,9 +13,15 @@ import java.util.regex.PatternSyntaxException;
  * One visibility rule against a fleet member.
  *
  * <p>MOTD predicates are ignored when {@link FleetServerSnapshot#motd()} is null/blank
- * (until the panel/Aero plumbs live MOTD).
+ * (until the panel/Aero plumbs live MOTD). Remote inputs and regex execution are strictly
+ * bounded so crafted MOTDs or server names cannot trigger main-thread ReDoS.
  */
 public final class MemberPredicate {
+
+    static final int MAX_RAW_INPUT_LENGTH = 512;
+    static final int MAX_MATCH_INPUT_LENGTH = 256;
+    static final int MAX_REGEX_LENGTH = 128;
+    static final int MAX_REGEX_STEPS = 10_000;
 
     public enum Kind {
         NAME_CONTAINS,
@@ -27,6 +33,73 @@ public final class MemberPredicate {
         JOINABLE,
         MOTD_CONTAINS,
         MOTD_MATCHES
+    }
+
+    private static final class RegexStepLimitExceeded extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        RegexStepLimitExceeded() {
+            super(null, null, false, false);
+        }
+    }
+
+    private static final class StepCounter {
+        int remaining;
+
+        StepCounter(int maxSteps) {
+            this.remaining = maxSteps;
+        }
+
+        void tick() {
+            if (--remaining < 0) {
+                throw new RegexStepLimitExceeded();
+            }
+        }
+    }
+
+    private static final class BoundedCharSequence implements CharSequence {
+        private final CharSequence delegate;
+        private final int start;
+        private final int end;
+        private final StepCounter counter;
+
+        BoundedCharSequence(CharSequence delegate, int maxSteps) {
+            this(delegate, 0, delegate.length(), new StepCounter(maxSteps));
+        }
+
+        private BoundedCharSequence(CharSequence delegate, int start, int end, StepCounter counter) {
+            this.delegate = delegate;
+            this.start = start;
+            this.end = end;
+            this.counter = counter;
+        }
+
+        @Override
+        public int length() {
+            return end - start;
+        }
+
+        @Override
+        public char charAt(int index) {
+            counter.tick();
+            if (index < 0 || index >= length()) {
+                throw new IndexOutOfBoundsException("Index " + index + " out of bounds for length " + length());
+            }
+            return delegate.charAt(start + index);
+        }
+
+        @Override
+        public CharSequence subSequence(int subStart, int subEnd) {
+            if (subStart < 0 || subEnd > length() || subStart > subEnd) {
+                throw new IndexOutOfBoundsException("Invalid subsequence [" + subStart + ", " + subEnd + ")");
+            }
+            return new BoundedCharSequence(delegate, start + subStart, start + subEnd, counter);
+        }
+
+        @Override
+        public String toString() {
+            return delegate.subSequence(start, end).toString();
+        }
     }
 
     private final Kind kind;
@@ -66,9 +139,9 @@ public final class MemberPredicate {
         }
         switch (kind) {
             case NAME_CONTAINS:
-                return containsIgnoreCase(member.name(), stringValue);
+                return containsIgnoreCase(truncate(member.name(), MAX_MATCH_INPUT_LENGTH), stringValue);
             case NAME_MATCHES:
-                return pattern != null && member.name() != null && pattern.matcher(member.name()).find();
+                return safeRegexFind(pattern, truncate(member.name(), MAX_MATCH_INPUT_LENGTH));
             case LIVE_STATUS: {
                 String live = member.liveStatus() == null ? "" : member.liveStatus().toLowerCase(Locale.ROOT);
                 for (String allowed : stringList) {
@@ -106,7 +179,7 @@ public final class MemberPredicate {
                     return true; // not reported yet — ignored
                 }
                 String motd = stripColors(raw);
-                return pattern != null && motd != null && pattern.matcher(motd).find();
+                return safeRegexFind(pattern, motd);
             }
             default:
                 return false;
@@ -250,7 +323,7 @@ public final class MemberPredicate {
     }
 
     private static Pattern compile(String regex) {
-        if (Strings.isBlank(regex)) {
+        if (Strings.isBlank(regex) || regex.length() > MAX_REGEX_LENGTH) {
             return null;
         }
         try {
@@ -260,6 +333,24 @@ public final class MemberPredicate {
         }
     }
 
+    private static boolean safeRegexFind(Pattern pattern, String input) {
+        if (pattern == null || input == null) {
+            return false;
+        }
+        try {
+            return pattern.matcher(new BoundedCharSequence(input, MAX_REGEX_STEPS)).find();
+        } catch (RegexStepLimitExceeded ex) {
+            return false;
+        }
+    }
+
+    private static String truncate(String raw, int maxLength) {
+        if (raw == null || raw.length() <= maxLength) {
+            return raw;
+        }
+        return raw.substring(0, maxLength);
+    }
+
     private static boolean containsIgnoreCase(String haystack, String needle) {
         if (haystack == null || needle == null) {
             return false;
@@ -267,12 +358,117 @@ public final class MemberPredicate {
         return haystack.toLowerCase(Locale.ROOT).contains(needle.toLowerCase(Locale.ROOT));
     }
 
+    /**
+     * Strips legacy {@code §X}/{@code &X} codes, {@code &#RRGGBB}/{@code §#RRGGBB} hex codes,
+     * Spigot {@code §x§R§R§G§G§B§B}/{@code &x&R&R&G&G&B&B} hex sequences, and MiniMessage tags
+     * in linear time over a bounded input prefix.
+     */
     static String stripColors(String input) {
         if (input == null) {
             return null;
         }
-        // Strip legacy §X and &X color codes
-        return input.replaceAll("(?i)[§&][0-9a-fk-or]", "");
+        String bounded = truncate(input, MAX_RAW_INPUT_LENGTH);
+        int len = bounded.length();
+        StringBuilder out = new StringBuilder(Math.min(len, MAX_MATCH_INPUT_LENGTH));
+        int i = 0;
+        while (i < len && out.length() < MAX_MATCH_INPUT_LENGTH) {
+            char c = bounded.charAt(i);
+            if ((c == '\u00A7' || c == '&') && i + 1 < len) {
+                char next = bounded.charAt(i + 1);
+                if (next == '#' && i + 7 < len && isHexSequence(bounded, i + 2, 6)) {
+                    i += 8;
+                    continue;
+                }
+                if ((next == 'x' || next == 'X') && i + 13 < len && isSpigotHexSequence(bounded, i)) {
+                    i += 14;
+                    continue;
+                }
+                if (isLegacyFormatCode(Character.toLowerCase(next))) {
+                    i += 2;
+                    continue;
+                }
+            }
+            if (c == '<') {
+                int tagEnd = findMiniMessageTagEnd(bounded, i);
+                if (tagEnd > i) {
+                    i = tagEnd + 1;
+                    continue;
+                }
+            }
+            out.append(c);
+            i++;
+        }
+        return out.toString();
+    }
+
+    private static int findMiniMessageTagEnd(String input, int start) {
+        int len = input.length();
+        if (start + 2 >= len) {
+            return -1;
+        }
+        char first = input.charAt(start + 1);
+        if (first != '/' && first != '!' && first != '#' && !isAsciiLetter(first)) {
+            return -1;
+        }
+        int limit = Math.min(len, start + 129);
+        char quote = 0;
+        for (int j = start + 1; j < limit; j++) {
+            char ch = input.charAt(j);
+            if (quote != 0) {
+                if (ch == '\\' && j + 1 < limit) {
+                    j++;
+                } else if (ch == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (ch == '\'' || ch == '"') {
+                quote = ch;
+            } else if (ch == '<') {
+                return -1;
+            } else if (ch == '>') {
+                return j;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean isAsciiLetter(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    private static boolean isLegacyFormatCode(char c) {
+        return (c >= '0' && c <= '9')
+                || (c >= 'a' && c <= 'f')
+                || (c >= 'k' && c <= 'o')
+                || c == 'r';
+    }
+
+    private static boolean isHexSequence(String s, int start, int length) {
+        for (int idx = start; idx < start + length; idx++) {
+            if (!isHexDigit(s.charAt(idx))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isSpigotHexSequence(String s, int start) {
+        for (int n = 0; n < 6; n++) {
+            int pIdx = start + 2 + (n * 2);
+            char p = s.charAt(pIdx);
+            char d = s.charAt(pIdx + 1);
+            if ((p != '\u00A7' && p != '&') || !isHexDigit(d)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isHexDigit(char c) {
+        return (c >= '0' && c <= '9')
+                || (c >= 'a' && c <= 'f')
+                || (c >= 'A' && c <= 'F');
     }
 
     private static int toInt(Object raw, int fallback) {

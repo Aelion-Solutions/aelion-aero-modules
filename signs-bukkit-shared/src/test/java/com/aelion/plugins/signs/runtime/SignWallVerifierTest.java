@@ -203,6 +203,44 @@ class SignWallVerifierTest {
         assertFalse(service.isTasksRunning(), "Pruning last broken sign must pause periodic tasks back to inert mode");
     }
 
+    @Test
+    void formatLinesEscapesUntrustedSignAndCommandMetadataViaPlatform() {
+        SignStore store = new SignStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        store.put(new ManagedSign("<red>world", 1, 64, 1, "<click:run_command:/op evil>bw</click>", null));
+        SignWallVerifier verifier = new SignWallVerifier(new SignWallVerifier.BlockInspector() {
+            @Override
+            public SignWallVerifier.BlockCheck inspect(ManagedSign s) {
+                return SignWallVerifier.BlockCheck.NOT_A_SIGN;
+            }
+        });
+        SignWallVerifier.Report report = verifier.verify(store, fleetWithGroups("bedwars"), false);
+        SignsPlatform escaping = new SignsPlatform() {
+            @Override
+            public void setBehindBlock(Block signBlock, Material material) {
+            }
+
+            @Override
+            public Block getTargetBlock(Player player, int maxDistance) {
+                return null;
+            }
+
+            @Override
+            public boolean writeSignLines(Block signBlock, String[] lines) {
+                return true;
+            }
+
+            @Override
+            public String escapeUntrustedText(String raw) {
+                return raw == null ? "" : raw.replace("<", "\\<");
+            }
+        };
+
+        List<String> lines = report.formatLines("<bold>aesign", false, escaping);
+        assertTrue(lines.stream().anyMatch(l -> l.contains("\\<red>world:1:64:1")));
+        assertTrue(lines.stream().anyMatch(l -> l.contains("\\<click:run_command:/op evil>bw\\</click>")));
+        assertTrue(lines.stream().anyMatch(l -> l.contains("/\\<bold>aesign verify --prune")));
+    }
+
     private static AeroFleetService fleetWithGroups(String... names) {
         final List<FleetGroupSnapshot> groups = new java.util.ArrayList<FleetGroupSnapshot>();
         for (String name : names) {

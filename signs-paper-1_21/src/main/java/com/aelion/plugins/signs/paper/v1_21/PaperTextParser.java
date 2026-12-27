@@ -41,14 +41,76 @@ public final class PaperTextParser {
     }
 
     /**
-     * Escapes MiniMessage tags in untrusted remote fleet metadata (such as server MOTD,
-     * display name, group name, and custom state) before placeholder substitution.
+     * Escapes untrusted remote or user-supplied text (such as server MOTD, display name,
+     * group name, custom state, layout, or filter) before placeholder substitution:
+     * <ul>
+     *   <li>Strips raw {@code §} formatting/hex sequences so legacy codes cannot reach clients.</li>
+     *   <li>Neutralizes line breaks ({@code \r}, {@code \n}) and control characters.</li>
+     *   <li>Escapes {@code \}, {@code <}, and {@code &} so trailing backslashes cannot swallow
+     *       closing template tags, MiniMessage tags stay literal, and {@link #toMiniMessage}
+     *       never re-translates {@code &} color/hex codes inside untrusted values.</li>
+     * </ul>
      */
     public static String escapeTags(String raw) {
         if (raw == null || raw.isEmpty()) {
             return "";
         }
-        return MiniMessage.miniMessage().escapeTags(raw);
+        int len = raw.length();
+        StringBuilder out = new StringBuilder(len + 16);
+        int i = 0;
+        while (i < len) {
+            char c = raw.charAt(i);
+            if (c == '\r') {
+                if (i + 1 < len && raw.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                out.append(' ');
+                i++;
+                continue;
+            }
+            if (c == '\n' || c == '\t') {
+                out.append(' ');
+                i++;
+                continue;
+            }
+            if (c < 0x20 || c == 0x7F) {
+                i++;
+                continue;
+            }
+            if (c == '\u00A7') {
+                i += sectionCodeLength(raw, i);
+                continue;
+            }
+            if (c == '\\') {
+                out.append("\\\\");
+            } else if (c == '<') {
+                out.append("\\<");
+            } else if (c == '&') {
+                out.append("\\&");
+            } else {
+                out.append(c);
+            }
+            i++;
+        }
+        return out.toString();
+    }
+
+    private static int sectionCodeLength(String input, int start) {
+        int len = input.length();
+        if (start + 1 >= len) {
+            return 1;
+        }
+        char next = input.charAt(start + 1);
+        if (next == '#' && start + 7 < len && isHexSequence(input, start + 2, 6)) {
+            return 8;
+        }
+        if ((next == 'x' || next == 'X') && start + 13 < len && extractSpigotHex(input, start) != null) {
+            return 14;
+        }
+        if (legacyCodeToTag(Character.toLowerCase(next)) != null) {
+            return 2;
+        }
+        return 1;
     }
 
     public static String toMiniMessage(String input) {
@@ -60,6 +122,24 @@ public final class PaperTextParser {
         int i = 0;
         while (i < len) {
             char c = input.charAt(i);
+            if (c == '\\' && i + 1 < len) {
+                char next = input.charAt(i + 1);
+                if (next == '\\') {
+                    out.append("\\\\");
+                    i += 2;
+                    continue;
+                }
+                if (next == '<') {
+                    out.append("\\<");
+                    i += 2;
+                    continue;
+                }
+                if (next == '&') {
+                    out.append('&');
+                    i += 2;
+                    continue;
+                }
+            }
             if ((c == '&' || c == '\u00A7') && i + 1 < len) {
                 char next = input.charAt(i + 1);
                 if (next == '#' && i + 7 < len && isHexSequence(input, i + 2, 6)) {

@@ -120,8 +120,8 @@ class SignAssignmentEngineTest {
     void preferJoinableWhenRanking() {
         FleetServerSnapshot notJoinable = server("s1", "a", "running", 0, 20, false, null);
         FleetServerSnapshot joinable = server("s2", "b", "running", 0, 20, true, null);
-        FleetGroupSnapshot group = group("g", "empty", notJoinable, joinable);
-        ManagedSign sign = new ManagedSign("world", 0, 64, 0, "g", null);
+        FleetGroupSnapshot group = group("bedwars", "empty", notJoinable, joinable);
+        ManagedSign sign = new ManagedSign("world", 0, 64, 0, "bedwars", null);
 
         engine(emptyConfig(true)).reassign(Collections.singletonList(sign), fleet(group));
 
@@ -208,6 +208,57 @@ class SignAssignmentEngineTest {
 
         assertEquals("s1", sign.assignedServerId());
         assertEquals("online", sign.wallState());
+    }
+
+    @Test
+    void preventsCaseInsensitiveGroupOverwriteAndRejectsCrossGroupAndInvalidProxyMembers() {
+        FleetServerSnapshot upperMember = new FleetServerSnapshot(
+                "s-upper", "bw-upper", "running", "paper", "running", 2, 16,
+                "g-upper", "BedWars", true, "bw-upper", null, "LOBBY"
+        );
+        FleetServerSnapshot lowerMember = new FleetServerSnapshot(
+                "s-lower", "bw-lower", "running", "paper", "running", 2, 16,
+                "g-lower", "bedwars", true, "bw-lower", null, "LOBBY"
+        );
+        FleetGroupSnapshot upperGroup = group("BedWars", "online", upperMember);
+        FleetGroupSnapshot lowerGroup = group("bedwars", "online", lowerMember);
+
+        ManagedSign upperSign = new ManagedSign("world", 0, 64, 0, "BedWars", null);
+        ManagedSign lowerSign = new ManagedSign("world", 1, 64, 0, "bedwars", null);
+        ManagedSign ambiguousSign = new ManagedSign("world", 2, 64, 0, "BEDWARS", null);
+
+        engine(emptyConfig(false)).reassign(
+                Arrays.asList(upperSign, lowerSign, ambiguousSign),
+                Arrays.asList(upperGroup, lowerGroup)
+        );
+        assertEquals("s-upper", upperSign.assignedServerId(), "Exact-case group BedWars must not be overwritten");
+        assertEquals("s-lower", lowerSign.assignedServerId(), "Exact-case group bedwars must resolve cleanly");
+        assertNull(ambiguousSign.assignedServerId(), "Ambiguous case-colliding group lookup must not pick arbitrarily");
+
+        // Member claiming a different groupName inside bedwars group must be rejected
+        FleetServerSnapshot foreignMember = new FleetServerSnapshot(
+                "s-staff", "staff-1", "running", "paper", "running", 1, 10,
+                "g-staff", "staff", true, "staff-1", null, "LOBBY"
+        );
+        ManagedSign target = new ManagedSign("world", 3, 64, 0, "bedwars", null);
+        engine(emptyConfig(false)).reassign(
+                Collections.singletonList(target),
+                Collections.singletonList(group("bedwars", "online", foreignMember))
+        );
+        assertNull(target.assignedServerId(), "Cross-group member must never be assigned");
+
+        // Member with invalid proxyName must not get an unsafe proxyName or joinable=true
+        FleetServerSnapshot badProxyMember = new FleetServerSnapshot(
+                "s-bad", "bw-bad", "running", "paper", "running", 1, 16,
+                "g1", "bedwars", true, "../admin\nserver", null, "LOBBY"
+        );
+        ManagedSign badProxySign = new ManagedSign("world", 4, 64, 0, "bedwars", null);
+        engine(emptyConfig(false)).reassign(
+                Collections.singletonList(badProxySign),
+                Collections.singletonList(group("bedwars", "online", badProxyMember))
+        );
+        assertNull(badProxySign.assignedProxyName(), "Invalid proxyName must be stripped on assignment");
+        assertFalse(badProxySign.assignedJoinable(), "Sign with invalid proxyName must not be joinable");
     }
 
     private static SignAssignmentEngine engine(SignsConfig config) {

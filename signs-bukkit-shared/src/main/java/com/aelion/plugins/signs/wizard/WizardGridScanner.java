@@ -83,8 +83,15 @@ public final class WizardGridScanner {
         long dx = (long) maxX - minX + 1L;
         long dy = (long) maxY - minY + 1L;
         long dz = (long) maxZ - minZ + 1L;
-        long volume = dx * dy * dz;
-        if (volume > MAX_SCAN_VOLUME) {
+        if (dx <= 0L || dy <= 0L || dz <= 0L
+                || dx > MAX_SCAN_VOLUME || dy > MAX_SCAN_VOLUME || dz > MAX_SCAN_VOLUME) {
+            return ScanResult.error(
+                    "Selection too large (max " + MAX_SCAN_VOLUME + " blocks). Pick tighter corners."
+            );
+        }
+        long areaXY = dx * dy;
+        long volume = areaXY * dz;
+        if (areaXY > MAX_SCAN_VOLUME || volume > MAX_SCAN_VOLUME) {
             return ScanResult.error(
                     "Selection too large (" + volume + " blocks; max " + MAX_SCAN_VOLUME + "). Pick tighter corners."
             );

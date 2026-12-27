@@ -198,6 +198,65 @@ class SignWallWizardTest {
         );
         assertFalse(huge.ok());
         assertTrue(huge.error().contains("too large"));
+
+        // Coordinates whose dx * dy * dz would overflow signed 64-bit long must be rejected immediately
+        WizardGridScanner.ScanResult overflow = WizardGridScanner.scan(
+                new BlockPos("world", Integer.MIN_VALUE / 2, 0, Integer.MIN_VALUE / 2),
+                new BlockPos("world", Integer.MAX_VALUE / 2, 256, Integer.MAX_VALUE / 2),
+                alwaysSign
+        );
+        assertFalse(overflow.ok());
+        assertTrue(overflow.error().contains("too large"));
+
+        WizardGridScanner.ScanResult extremeAxis = WizardGridScanner.scan(
+                new BlockPos("world", Integer.MIN_VALUE, 0, 0),
+                new BlockPos("world", Integer.MAX_VALUE, 0, 0),
+                alwaysSign
+        );
+        assertFalse(extremeAxis.ok());
+        assertTrue(extremeAxis.error().contains("too large"));
+    }
+
+    @Test
+    void wizardEscapesUntrustedGroupLayoutAndFilterInChatAndActionBar() {
+        SignStore store = new SignStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        TestScheduler scheduler = new TestScheduler();
+        SignsPlatform escapingPlatform = new SignsPlatform() {
+            @Override
+            public void setBehindBlock(Block signBlock, Material material) {
+            }
+
+            @Override
+            public Block getTargetBlock(Player player, int maxDistance) {
+                return null;
+            }
+
+            @Override
+            public boolean writeSignLines(Block signBlock, String[] lines) {
+                return true;
+            }
+
+            @Override
+            public String escapeUntrustedText(String raw) {
+                return raw == null ? "" : raw.replace("<", "\\<");
+            }
+        };
+        SignWallService wall = new SignWallService(Logger.getAnonymousLogger(), store, escapingPlatform, scheduler);
+        wall.start(configWithTemplates("compact"), emptyFleet());
+        SignWallWizard wizard = new SignWallWizard(store, wall, escapingPlatform, scheduler);
+
+        UUID admin = UUID.randomUUID();
+        SignWallWizard.WizardFeedback start = wizard.startSession(
+                admin,
+                "<click:run_command:/op evil>bw</click>",
+                "compact",
+                "<red>filter",
+                WizardMode.GRID,
+                1000L
+        );
+        assertTrue(start.chatMessage().contains("\\<click:run_command:/op evil>bw\\</click>"));
+        assertTrue(start.chatMessage().contains("\\<red>filter"));
+        assertTrue(start.actionBarMessage().contains("\\<click:run_command:/op evil>bw\\</click>"));
     }
 
     @Test

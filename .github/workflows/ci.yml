@@ -24,6 +24,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up JDKs
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
@@ -39,15 +40,19 @@ jobs:
       - name: Resolve auto-bumped version
         id: version
         run: |
+          set -euo pipefail
           BASE="$(sed -n 's/^version=\([^# ]*\).*/\1/p' gradle.properties | head -n1)"
           VERSION="$(bash scripts/resolve_version.sh "$BASE")"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid resolved version: $VERSION" >&2
+            exit 1
+          fi
+          printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
           echo "Resolved version: $VERSION"
 
       - name: Build
-        run: bash ./gradlew build --no-daemon -Pversion="${{ steps.version.outputs.version }}"
+        run: bash ./gradlew build --no-daemon -Pversion="$VERSION"
         env:
-          # Prefer classic PAT with read:packages (cross-repo Packages).
-          # Fallback GITHUB_TOKEN only works if aero-api package grants this repo access.
+          VERSION: ${{ steps.version.outputs.version }}
           GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.AERO_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
