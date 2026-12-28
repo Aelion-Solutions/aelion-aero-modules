@@ -47,7 +47,11 @@ final class FakeProxy {
     final Set<String> failing = new HashSet<>();
     final List<List<String>> queued = new ArrayList<>();
     final List<String> warnings = new ArrayList<>();
+    /** Players whose connection to the new server takes until {@link #finishConnecting}. */
+    final Set<String> slow = new HashSet<>();
+    final List<String> leftQueue = new ArrayList<>();
     boolean transfersBroken;
+    private Runnable finishConnecting;
 
     private final Map<String, ModuleCommand> commands = new HashMap<>();
     private final List<Task> tasks = new ArrayList<>();
@@ -56,7 +60,7 @@ final class FakeProxy {
     private Consumer<UUID> onDisconnect;
 
     FakeProxy() {
-        new PartyModule().enable(context());
+        new PartyModule(() -> nowMs).enable(context());
     }
 
     FakePlayer join(String name, String server) {
@@ -79,6 +83,10 @@ final class FakeProxy {
     /** Aero moves the player, for example from the queue. */
     void moveByAero(FakePlayer player, String server) {
         change(player, server, true);
+    }
+
+    void finishConnecting() {
+        finishConnecting.run();
     }
 
     void advance(int seconds) {
@@ -130,7 +138,7 @@ final class FakeProxy {
                 return cancelled[0];
             }
         });
-        if (!cancelled[0]) {
+        if (!cancelled[0] && !slow.contains(player.name)) {
             player.server = server;
         }
     }
@@ -152,7 +160,12 @@ final class FakeProxy {
             outcomes.put(id, fails ? PlayerOutcome.FAILED : PlayerOutcome.CONNECTED);
         }
         Status status = outcomes.containsValue(PlayerOutcome.FAILED) ? Status.PARTIAL : Status.CONNECTED;
-        return CompletableFuture.completedFuture(new GroupTransferResult(status, server, outcomes));
+        CompletableFuture<GroupTransferResult> result = new CompletableFuture<>();
+        finishConnecting = () -> result.complete(new GroupTransferResult(status, server, outcomes));
+        if (ids.stream().noneMatch(id -> slow.contains(byId(id).name))) {
+            finishConnecting();
+        }
+        return result;
     }
 
     private CompletableFuture<GroupTransferResult> transfer(Collection<UUID> ids) {
@@ -211,6 +224,7 @@ final class FakeProxy {
                 case "serverRole" -> ((String) values[0]).startsWith("lobby") ? ServerRole.LOBBY : ServerRole.BACKEND;
                 case "connectTogether" -> connect((Collection<UUID>) values[0], (String) values[1]);
                 case "transferTogether" -> transfer((Collection<UUID>) values[0]);
+                case "leaveJoinQueue" -> leftQueue.add(byId((UUID) values[0]).name);
                 case "listGroups" -> List.of(new FleetGroupSnapshot("g1", "skywars", "running", 0, 0, 2, "running",
                         List.of(server("sky-1"), server("sky-2"))));
                 default -> throw new UnsupportedOperationException(name);

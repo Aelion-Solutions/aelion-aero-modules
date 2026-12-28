@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 /** {@code /party}: invite players, chat with them and enter games together. */
@@ -30,12 +31,23 @@ public final class PartyModule implements AeroModule<ProxyModuleContext> {
     private Parties parties;
     private PartyTransfers transfers;
 
+    private final LongSupplier clockMs;
+
+    /** Used by Aero. */
+    public PartyModule() {
+        this(System::currentTimeMillis);
+    }
+
+    PartyModule(LongSupplier clockMs) {
+        this.clockMs = clockMs;
+    }
+
     @Override
     public void enable(ProxyModuleContext context) {
         this.context = context;
         this.messages = new Messages(context);
-        this.parties = new Parties(id -> context.player(id).isPresent(), System::currentTimeMillis);
-        this.transfers = new PartyTransfers(context, parties, messages);
+        this.parties = new Parties(id -> context.player(id).isPresent(), clockMs);
+        this.transfers = new PartyTransfers(context, parties, messages, clockMs);
 
         context.registerCommand(ModuleCommand.named("party")
                 .completer(this::complete)
@@ -75,7 +87,11 @@ public final class PartyModule implements AeroModule<ProxyModuleContext> {
                 parties.require(player.id());
                 remove(player.id(), "left");
             }
-            case "disband" -> messages.sendAll(parties.disband(player.id()), "disbanded");
+            case "disband" -> {
+                Party party = parties.disband(player.id());
+                messages.sendAll(party, "disbanded");
+                party.ids().forEach(this::leaveQueue);
+            }
             case "chat" -> chat(player, String.join(" ", Arrays.asList(args).subList(1, args.length)));
             case "invite", "kick", "promote" -> {
                 if (name == null) {
@@ -137,6 +153,7 @@ public final class PartyModule implements AeroModule<ProxyModuleContext> {
         if (departure == null) {
             return;
         }
+        leaveQueue(member);
         String name = departure.before().nameOf(member);
         if (reason.equals("left")) {
             messages.send(member, reason, "player", name);
@@ -152,6 +169,15 @@ public final class PartyModule implements AeroModule<ProxyModuleContext> {
         if (departure.leaderChanged()) {
             Party after = departure.after();
             messages.sendAll(after, "promoted", "player", after.nameOf(after.leader()));
+        }
+    }
+
+    /** Someone who is not in the party any more must not be moved along from the queue. */
+    private void leaveQueue(UUID player) {
+        try {
+            context.fleet().leaveJoinQueue(player);
+        } catch (RuntimeException e) {
+            context.logger().warn("Could not take a player out of the join queue", e);
         }
     }
 
@@ -176,6 +202,11 @@ public final class PartyModule implements AeroModule<ProxyModuleContext> {
     }
 
     private void onDisconnect(UUID player) {
+        if (context.player(player).isPresent()) {
+            // An older connection of a player who is still here.
+            return;
+        }
+        transfers.onDisconnect(player);
         Party party = parties.of(player);
         if (party == null) {
             return;

@@ -193,13 +193,91 @@ class PartyModuleTest {
         assertEquals(List.of(List.of("Alex", "Ben", "Cleo")), proxy.queued);
         assertEquals("lobby-1", alex.server);
 
-        // The queue moves everyone itself, so the module must not move them a second time.
-        proxy.freeSlots.put("sky-1", 0);
-        forget();
+        // The queue moves everyone itself, so the module must not move Ben a second time.
+        proxy.freeSlots.put("sky-1", 8);
+        proxy.slow.add("Ben");
         proxy.moveByAero(alex, "sky-1");
+        proxy.moveByAero(ben, "sky-1");
+        proxy.moveByAero(cleo, "sky-1");
+        proxy.slow.clear();
         proxy.advance(2);
-        assertTrue(alex.received.isEmpty());
+        assertEquals(List.of("sky-1", "lobby-1", "sky-1", "lobby-1"), servers());
+    }
+
+    @Test
+    void leavingThePartyAlsoLeavesItsPlaceInTheQueue() throws Exception {
+        alex.run("party kick Ben");
+        assertEquals(List.of("Ben"), proxy.leftQueue);
+
+        alex.run("party disband");
+        assertEquals(List.of("Ben", "Alex", "Cleo"), proxy.leftQueue);
+    }
+
+    @Test
+    void leaderIsFreeAgainAfterArrivingEvenIfAMemberIsStillConnecting() {
+        proxy.slow.add("Cleo");
+        proxy.click(alex, "sky-1");
+        assertEquals("sky-1", alex.server);
+
+        proxy.click(alex, "lobby-1");
+        assertEquals("lobby-1", alex.server);
+
+        proxy.finishConnecting();
+        assertFalse(alex.received.contains("move-running"));
+    }
+
+    @Test
+    void secondClickDuringAMoveIsIgnoredForAWhile() {
+        proxy.slow.add("Alex");
+        proxy.click(alex, "sky-1");
+        proxy.click(alex, "sky-1");
+        assertEquals(List.of("move-running"), alex.read());
+
+        proxy.advance(20);
+        proxy.slow.clear();
+        proxy.click(alex, "lobby-3");
+        assertEquals("lobby-3", alex.server);
+    }
+
+    @Test
+    void othersFollowWhenTheLeaderArrivesLate() {
+        proxy.slow.add("Alex");
+        proxy.moveByAero(alex, "sky-1");
+        proxy.advance(4);
         assertEquals("lobby-1", ben.server);
+
+        alex.server = "sky-1";
+        proxy.advance(1);
+        assertEquals("sky-1", ben.server);
+    }
+
+    @Test
+    void membersStayWhenOnlyTheLeaderCannotConnect() {
+        proxy.failing.add("Alex");
+        proxy.click(alex, "sky-1");
+
+        assertEquals(List.of("lobby-1", "sky-1", "sky-1", "lobby-1"), servers());
+        assertEquals(List.of("move-leader-failed"), alex.read());
+    }
+
+    @Test
+    void offlineMemberCannotLead() throws Exception {
+        proxy.leave(ben);
+        alex.read();
+
+        alex.run("party promote Ben");
+
+        assertEquals(List.of("not-online Ben"), alex.read());
+    }
+
+    @Test
+    void openInvitationsAreLimited() throws Exception {
+        for (int i = 0; i < 9; i++) {
+            proxy.join("Guest" + i, "lobby-1");
+            alex.read();
+            alex.run("party invite Guest" + i);
+        }
+        assertEquals(List.of("too-many-invites"), alex.read());
     }
 
     @Test

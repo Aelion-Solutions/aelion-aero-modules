@@ -13,11 +13,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -28,18 +28,39 @@ import java.util.stream.Collectors;
 final class PartyTransfers {
 
     /** Time for everyone to arrive before members elsewhere are told where the leader is. */
-    static final Duration ARRIVAL_TIME = Duration.ofSeconds(5);
-    private static final Duration LEADER_ARRIVAL_TIME = Duration.ofSeconds(1);
+    private static final Duration ARRIVAL_TIME = Duration.ofSeconds(5);
+    private static final Duration CHECK_INTERVAL = Duration.ofSeconds(1);
+    private static final int ARRIVAL_CHECKS = 30;
+    /** After this the leader can move again, even if a member is still connecting. */
+    private static final long MOVE_LOCK_MS = 20_000L;
+    private static final long AERO_MOVE_MS = 40_000L;
+
+    /** A running move of a whole party. */
+    private static final class Move {
+        final long startedAt;
+        /** Server the leader is sent to, known once Aero picked it. */
+        volatile String target;
+
+        Move(long startedAt) {
+            this.startedAt = startedAt;
+        }
+    }
+
+    /** Aero is sending a player to a server. */
+    private record AeroMove(String to, long startedAt) {
+    }
 
     private final ProxyModuleContext context;
     private final Parties parties;
     private final Messages messages;
-    /** Leaders whose party is being moved right now. */
-    private final Set<UUID> moving = ConcurrentHashMap.newKeySet();
-    /** Group whose join queue the party waits in, by leader. The queue moves everyone itself. */
-    private final Map<UUID, String> queuedFor = new ConcurrentHashMap<>();
+    private final LongSupplier clockMs;
+    /** Moves by leader, so a second click does not start another one. */
+    private final Map<UUID, Move> moves = new ConcurrentHashMap<>();
+    /** Members Aero is sending somewhere itself, for example a party that waited in the queue. */
+    private final Map<UUID, AeroMove> aeroMoves = new ConcurrentHashMap<>();
 
-    PartyTransfers(ProxyModuleContext context, Parties parties, Messages messages) {
+    PartyTransfers(ProxyModuleContext context, Parties parties, Messages messages, LongSupplier clockMs) {
+        this.clockMs = clockMs;
         this.context = context;
         this.parties = parties;
         this.messages = messages;
@@ -48,42 +69,53 @@ final class PartyTransfers {
     void onSwitch(ServerSwitch change) {
         UUID leader = change.player();
         Party party = parties.of(leader);
-        if (change.cancelled() || party == null || !party.isLedBy(leader)) {
+        if (change.cancelled() || party == null) {
             return;
         }
-        if (moving.contains(leader)) {
-            if (!change.startedByAero()) {
-                change.cancel();
-                messages.send(leader, "move-running");
-            } else {
-                queuedFor.remove(leader);
-            }
+        long now = clockMs.getAsLong();
+        if (change.startedByAero()) {
+            aeroMoves.put(leader, new AeroMove(change.to(), now));
+        } else {
+            aeroMoves.remove(leader);
+        }
+        if (!party.isLedBy(leader)) {
             return;
         }
-        String queuedGroup = queuedFor.remove(leader);
+        Move running = moves.get(leader);
+        if (running != null && !change.startedByAero()
+                && now - running.startedAt < MOVE_LOCK_MS && !change.from().equals(running.target)) {
+            change.cancel();
+            messages.send(leader, "move-running");
+            return;
+        }
+        if (running != null && change.startedByAero()) {
+            running.target = change.to();
+        }
         if (context.fleet().serverRole(change.to()) != ServerRole.BACKEND) {
             return;
         }
-        FleetGroupSnapshot group = groupOf(change.to());
         if (change.startedByAero()) {
             // Never cancelled: Aero already holds a slot for the leader.
-            if (group == null || !group.id().equals(queuedGroup)) {
-                followLater(leader, change.from(), change.to());
-            }
-            tellOthersLater(leader, change.to());
+            afterArrival(leader, change.from(), change.to(), ARRIVAL_CHECKS);
             return;
         }
         List<UUID> together = new ArrayList<>();
         together.add(leader);
         together.addAll(followers(party, change.from()));
         if (together.size() == 1) {
-            tellOthersLater(leader, change.to());
+            afterArrival(leader, change.from(), change.to(), ARRIVAL_CHECKS);
             return;
         }
-        if (moving.add(leader)) {
-            change.cancel();
-            context.scheduler().run(() -> moveToServer(leader, together, change.to(), group));
-        }
+        Move move = new Move(now);
+        moves.put(leader, move);
+        change.cancel();
+        context.scheduler().run(() -> moveToServer(leader, move, together, change.to()));
+    }
+
+    /** Forget a player who left the proxy. */
+    void onDisconnect(UUID player) {
+        moves.remove(player);
+        aeroMoves.remove(player);
     }
 
     /** Bring members from the lobbies to the leader. Members in a round only get the button. */
@@ -120,34 +152,32 @@ final class PartyTransfers {
         bring(member, List.of(member), server);
     }
 
-    private void moveToServer(UUID leader, List<UUID> together, String server, FleetGroupSnapshot group) {
-        call(leader, () -> context.fleet().connectTogether(together, server), result -> {
+    private void moveToServer(UUID leader, Move move, List<UUID> together, String server) {
+        call(leader, move, () -> context.fleet().connectTogether(together, server), result -> {
             boolean noRoom = result.status() == Status.NO_CAPACITY || result.status() == Status.TOO_LARGE;
-            if (noRoom && group != null) {
+            FleetGroupSnapshot group = noRoom ? groupOf(server) : null;
+            if (group != null) {
                 together.forEach(player -> messages.send(
                         player, "move-other-round", "server", server, "size", together.size()));
-                moveToGroup(leader, together, group);
+                moveToGroup(leader, move, together, group);
                 return;
             }
-            moving.remove(leader);
+            moves.remove(leader, move);
             report(leader, together, server, result);
         });
     }
 
-    private void moveToGroup(UUID leader, List<UUID> together, FleetGroupSnapshot group) {
-        queuedFor.put(leader, group.id());
-        call(leader, () -> context.fleet().transferTogether(together, group.id()), result -> {
-            if (result.status() != Status.QUEUED) {
-                queuedFor.remove(leader);
-            }
-            moving.remove(leader);
+    private void moveToGroup(UUID leader, Move move, List<UUID> together, FleetGroupSnapshot group) {
+        call(leader, move, () -> context.fleet().transferTogether(together, group.id()), result -> {
+            moves.remove(leader, move);
             report(leader, together, group.name(), result);
         });
     }
 
-    /** Run a transfer. If it cannot start, the leader is told and can try again. */
+    /** Run a transfer. If it cannot start, the player who asked is told and can try again. */
     private void call(
-            UUID leader,
+            UUID asking,
+            Move move,
             Supplier<CompletableFuture<GroupTransferResult>> transfer,
             Consumer<GroupTransferResult> then
     ) {
@@ -157,24 +187,19 @@ final class PartyTransfers {
         } catch (RuntimeException e) {
             started = CompletableFuture.failedFuture(e);
         }
-        started.whenComplete((result, error) -> {
-            if (error == null) {
-                then.accept(result);
-                return;
+        started.thenAccept(then).exceptionally(error -> {
+            if (move != null) {
+                moves.remove(asking, move);
             }
-            moving.remove(leader);
-            queuedFor.remove(leader);
             context.logger().warn("Could not move a party", error);
-            messages.send(leader, "move-failed");
+            messages.send(asking, "move-failed");
+            return null;
         });
     }
 
     private void report(UUID asking, List<UUID> together, String target, GroupTransferResult result) {
         switch (result.status()) {
-            case CONNECTED, PARTIAL -> {
-                tellFailed(together, result);
-                tellOthersLater(asking, result.server());
-            }
+            case CONNECTED, PARTIAL -> tellFailed(together, result);
             case QUEUED -> {
                 // Aero's join queue tells every player itself.
             }
@@ -194,27 +219,46 @@ final class PartyTransfers {
                 .map(party::nameOf)
                 .filter(name -> name != null)
                 .collect(Collectors.joining(", "));
-        if (!failed.isEmpty()) {
+        if (result.players().get(party.leader()) == PlayerOutcome.FAILED) {
+            messages.sendAll(party, "move-leader-failed", "player", party.nameOf(party.leader()));
+        } else if (!failed.isEmpty()) {
             messages.sendAll(party, "move-left-behind", "players", failed);
         }
     }
 
-    /** The leader was moved by Aero alone, for example from the join queue: bring the others after. */
-    private void followLater(UUID leader, String from, String to) {
+    /**
+     * Once the leader has arrived, bring members Aero is not moving already. Whoever is still
+     * elsewhere a little later gets the button.
+     */
+    private void afterArrival(UUID leader, String from, String to, int checksLeft) {
         context.scheduler().runLater(() -> {
             Party party = parties.of(leader);
-            if (party == null || !party.isLedBy(leader) || !isOn(leader, to)) {
+            if (party == null || !party.isLedBy(leader)) {
+                return;
+            }
+            if (!isOn(leader, to)) {
+                if (checksLeft > 1 && isOn(leader, from)) {
+                    afterArrival(leader, from, to, checksLeft - 1);
+                }
                 return;
             }
             List<UUID> followers = followers(party, from);
+            followers.removeIf(member -> isOnItsWay(member, to));
             if (!followers.isEmpty()) {
                 bring(leader, followers, to);
             }
-        }, LEADER_ARRIVAL_TIME);
+            tellOthersLater(leader, to);
+        }, CHECK_INTERVAL);
+    }
+
+    private boolean isOnItsWay(UUID member, String server) {
+        AeroMove move = aeroMoves.get(member);
+        return isOn(member, server) || move != null
+                && move.to.equals(server) && clockMs.getAsLong() - move.startedAt < AERO_MOVE_MS;
     }
 
     private void bring(UUID asking, List<UUID> players, String server) {
-        call(asking, () -> context.fleet().connectTogether(players, server),
+        call(asking, null, () -> context.fleet().connectTogether(players, server),
                 result -> report(asking, players, server, result));
     }
 

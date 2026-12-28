@@ -34,6 +34,7 @@ Parties for the whole network: players invite friends and enter games together. 
 - When the leader enters a game, members in a lobby or on the leader's server come along. Aero picks a round with room for all of them, or queues them as one entry.
 - Members in another round stay there and get a button to join. Lobby switches pull nobody along.
 - A member who fails to connect is left out. `/party warp` brings them later.
+- A player who leaves the party also leaves the join queue. If it is the leader, the whole party does.
 - Parties live in the memory of one proxy and end when it restarts.
 
 | Command | Description |

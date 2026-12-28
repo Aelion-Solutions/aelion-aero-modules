@@ -83,6 +83,13 @@ final class Parties {
         if ((party == null ? 1 : party.size()) >= limit) {
             throw new PartyException("party-full", "max", limit);
         }
+        long unanswered = invites.values().stream()
+                .map(open -> open.get(inviter))
+                .filter(invite -> invite != null && !invite.declined)
+                .count();
+        if (unanswered >= limit) {
+            throw new PartyException("too-many-invites");
+        }
         Map<UUID, Invite> open = invites.computeIfAbsent(invited, id -> new HashMap<>());
         // A declined invitation stays until it expires, so nobody can be flooded with new ones.
         if (open.containsKey(inviter)) {
@@ -149,6 +156,9 @@ final class Parties {
 
     synchronized Party promote(UUID leader, UUID member) throws PartyException {
         Party changed = requireLedBy(leader).ledBy(member);
+        if (!changed.members().containsKey(member) || !online.test(member)) {
+            throw new PartyException("not-online", "player", changed.members().getOrDefault(member, "?"));
+        }
         store(changed);
         return changed;
     }
