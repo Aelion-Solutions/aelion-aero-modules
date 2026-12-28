@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -242,10 +243,11 @@ final class PartyTransfers {
             if (party == null || !party.isLedBy(leader)) {
                 return;
             }
-            if (!isOn(leader, to)) {
+            Optional<String> server = context.serverOf(leader);
+            if (server.filter(to::equals).isEmpty()) {
                 // Between two servers the player is online but on neither.
                 boolean onTheWay = context.player(leader).isPresent()
-                        && context.serverOf(leader).filter(server -> !server.equals(from)).isEmpty();
+                        && (server.isEmpty() || server.get().equals(from));
                 if (checksLeft > 1 && onTheWay) {
                     afterArrival(leader, from, to, checksLeft - 1);
                 }
