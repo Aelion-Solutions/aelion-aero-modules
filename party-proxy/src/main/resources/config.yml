@@ -1,0 +1,50 @@
+# Players per party. Leaders with aelion.party.size.<number> can have more (up to 100).
+max-size: 8
+
+# How long an invitation can be accepted.
+invite-seconds: 60
+
+# How long a player who disconnects keeps their place. 0 removes them at once.
+reconnect-seconds: 120
+
+# Colours use & codes. An empty text sends nothing.
+messages:
+  prefix: "&d[Party] &7"
+  players-only: "&cOnly players can use parties."
+  usage: "&7/party &f<invite|accept|deny|join|warp|list|chat|leave|kick|promote|disband>"
+  not-online: "&c{player} is not online."
+  no-party: "&cYou are not in a party. Invite someone with /party invite <player>."
+  not-leader: "&cOnly the party leader can do that."
+  not-member: "&c{player} is not in your party."
+  invite-self: "&cYou can't do that with yourself."
+  invite-pending: "&c{player} already has an invitation from you. Try again later."
+  already-in-party: "&c{player} is already in a party."
+  leave-first: "&cYou are already in a party. Leave it first with /party leave."
+  party-full: "&cThe party is full ({max} players)."
+  no-invite: "&cYou have no open invitation from {player}."
+  which-invite: "&cYou have several invitations. Use /party accept <player>."
+  invite-sent: "&f{player}&7 was invited."
+  invite-received: "&f{player}&7 invited you to a party. "
+  invite-accept: "&a[Accept]"
+  invite-deny: "&c[Deny]"
+  invite-declined: "&f{player}&7 declined your invitation."
+  invite-declined-self: "Invitation declined."
+  joined: "&f{player}&7 joined the party."
+  left: "&f{player}&7 left the party."
+  kicked: "&f{player}&7 was removed from the party."
+  kicked-self: "You were removed from the party."
+  promoted: "&f{player}&7 is now the party leader."
+  disbanded: "The party was disbanded."
+  disconnected: "&f{player}&7 disconnected."
+  list: "Party ({size}/{max}): {members}"
+  chat: "&d[Party] &f{player}&7: {text}"
+  move-running: "Your party is already on its way."
+  move-other-round: "&f{server}&7 has no room for {size} players. Looking for another round for all of you."
+  move-no-room: "&c{server} has no room for {size} players."
+  move-too-large: "&cYour party is too large for this game."
+  move-failed: "&cYour party could not be moved. Please try again."
+  move-left-behind: "Could not connect: &f{players}&7. The leader can bring them with /party warp."
+  leader-elsewhere: "&f{player}&7 is on &f{server}&7. "
+  leader-elsewhere-join: "&a[Join]"
+  already-there: "You are already on the leader's server."
+  warp-nobody: "Nobody in a lobby to bring along."

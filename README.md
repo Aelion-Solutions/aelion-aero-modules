@@ -27,11 +27,34 @@ Interactive join and status sign walls driven directly by **Aelion Aero** (`Aero
 
 See [`signs-bukkit-shared/README.md`](signs-bukkit-shared/README.md) for detailed configuration notes, placeholders, and template examples.
 
+## Aelion Party
+
+Parties for the whole network: players invite friends and enter games together. It is an [Aero module](https://github.com/Aelion-Solutions/aelion-aero#aero-modules) for the proxy, not a plugin of its own, and runs on Velocity.
+
+- When the leader enters a game, members in a lobby or on the leader's server come along. Aero picks a round with room for all of them, or queues them as one entry.
+- Members in another round stay there and get a button to join. Lobby switches pull nobody along.
+- A member who fails to connect is left out. `/party warp` brings them later.
+- Parties live in the memory of one proxy and end when it restarts.
+
+| Command | Description |
+| --- | --- |
+| `/party invite <player>` | Invite a player (leader) |
+| `/party accept [player]`, `/party deny [player]` | Answer an invitation |
+| `/party join` | Go to the leader's server |
+| `/party warp` | Bring members from the lobbies to the leader (leader) |
+| `/party list` | Show the members |
+| `/p <message>`, `/party chat <message>` | Party chat. Chat filters and mutes on game servers do not see it |
+| `/party leave` | Leave the party |
+| `/party kick <player>`, `/party promote <player>`, `/party disband` | Manage the party (leader) |
+
+A party has up to 8 players (`max-size`). A leader with `aelion.party.size.<number>` can have more, up to 100. Limits, times and all texts are in the module's `config.yml`.
+
 ## Version Bands
 
 | Module | Release Artifact | Platform |
 | --- | --- | --- |
 | `plugins-common` | (shared library) | Shared helpers (Java 8) |
+| `party-proxy` | `aelion-party-<ver>.jar` | Aero module for Velocity (Java 17) |
 | `signs-bukkit-shared` | (shared library) | Core AelionSigns logic (Java 8 / Spigot API) |
 | `signs-bukkit-1_8` | `aelion-signs-bukkit-1_8-<ver>.jar` | Spigot / Paper **1.8 – 1.12.2** |
 | `signs-bukkit-1_13` | `aelion-signs-bukkit-1_13-<ver>.jar` | Spigot / Paper / Purpur **1.13 – 1.16.5** |
@@ -81,7 +104,7 @@ Requires **JDK 25** (for `signs-paper-26`) and **JDK 21** (for legacy bands). `c
 ./gradlew build
 ```
 
-To test against an unreleased local `aero-api` build, publish it from `aelion-aero` first with `./gradlew :aero-api:publishToMavenLocal`.
+To test against an unreleased local `aero-api` build, publish it from `aelion-aero` first with `./gradlew :aero-api:publishToMavenLocal`. `party-proxy` also needs `:aero-module-api:publishToMavenLocal`, with the version from `aeroModuleApiVersion` in `gradle.properties`.
 
 ## License
 
