@@ -1,0 +1,8 @@
+{
+  "id": "party",
+  "name": "Aelion Party",
+  "version": "${version}",
+  "moduleApi": 1,
+  "minAero": "0.7.20",
+  "main": { "velocity": "com.aelion.plugins.party.PartyModule" }
+}
