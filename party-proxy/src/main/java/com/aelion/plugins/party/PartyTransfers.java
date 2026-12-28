@@ -107,8 +107,13 @@ final class PartyTransfers {
             return;
         }
         Move move = new Move(now);
-        moves.put(leader, move);
         change.cancel();
+        boolean first = running == null
+                ? moves.putIfAbsent(leader, move) == null
+                : moves.replace(leader, running, move);
+        if (!first) {
+            return;
+        }
         context.scheduler().run(() -> moveToServer(leader, move, together, change.to()));
     }
 
@@ -215,13 +220,14 @@ final class PartyTransfers {
             return;
         }
         String failed = together.stream()
-                .filter(player -> result.players().get(player) == PlayerOutcome.FAILED)
+                .filter(player -> !party.isLedBy(player) && result.players().get(player) == PlayerOutcome.FAILED)
                 .map(party::nameOf)
                 .filter(name -> name != null)
                 .collect(Collectors.joining(", "));
         if (result.players().get(party.leader()) == PlayerOutcome.FAILED) {
             messages.sendAll(party, "move-leader-failed", "player", party.nameOf(party.leader()));
-        } else if (!failed.isEmpty()) {
+        }
+        if (!failed.isEmpty()) {
             messages.sendAll(party, "move-left-behind", "players", failed);
         }
     }
@@ -237,7 +243,10 @@ final class PartyTransfers {
                 return;
             }
             if (!isOn(leader, to)) {
-                if (checksLeft > 1 && isOn(leader, from)) {
+                // Between two servers the player is online but on neither.
+                boolean onTheWay = context.player(leader).isPresent()
+                        && context.serverOf(leader).filter(server -> !server.equals(from)).isEmpty();
+                if (checksLeft > 1 && onTheWay) {
                     afterArrival(leader, from, to, checksLeft - 1);
                 }
                 return;

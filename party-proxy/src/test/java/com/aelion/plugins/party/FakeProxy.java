@@ -41,6 +41,9 @@ final class FakeProxy {
     record Task(long dueMs, Runnable run) {
     }
 
+    /** Online, but no longer on the old server and not yet on the new one. */
+    static final String BETWEEN = "(between)";
+
     final Map<String, FakePlayer> players = new LinkedHashMap<>();
     final Map<String, Integer> freeSlots = new HashMap<>();
     final Map<String, Integer> settings = new HashMap<>();
@@ -210,7 +213,8 @@ final class FakeProxy {
             }
             case "player" -> online(args[0] instanceof UUID id ? byId(id) : players.get((String) args[0]));
             case "players" -> new ArrayList<ModulePlayer>(players.values());
-            case "serverOf" -> Optional.ofNullable(byId((UUID) args[0])).map(player -> player.server);
+            case "serverOf" -> Optional.ofNullable(byId((UUID) args[0]))
+                    .map(player -> player.server).filter(server -> !server.equals(BETWEEN));
             case "config" -> stub(ModuleConfig.class, (name, values) -> name.equals("integer")
                     ? settings.getOrDefault((String) values[0], (Integer) values[1])
                     : text((String) values[0]));

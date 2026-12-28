@@ -243,7 +243,9 @@ class PartyModuleTest {
     void othersFollowWhenTheLeaderArrivesLate() {
         proxy.slow.add("Alex");
         proxy.moveByAero(alex, "sky-1");
-        proxy.advance(4);
+        proxy.advance(2);
+        alex.server = FakeProxy.BETWEEN;
+        proxy.advance(2);
         assertEquals("lobby-1", ben.server);
 
         alex.server = "sky-1";
