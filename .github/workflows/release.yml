@@ -96,6 +96,7 @@ jobs:
           cp compat/npcs-compat.yml dist/release/
           cp "npcs-paper/build/libs/aelion-npcs-${VERSION}.jar" dist/release/
           cp "party-proxy/build/libs/aelion-party-${VERSION}.jar" dist/release/
+          cp "proxy-module/build/libs/aelion-proxy-${VERSION}.jar" dist/release/
           for mod in \
             signs-bukkit-1_8 \
             signs-bukkit-1_13 \

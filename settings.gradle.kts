@@ -67,6 +67,7 @@ rootProject.name = "aelion-cloud-plugins"
 include("plugins-common")
 include("npcs-paper")
 include("party-proxy")
+include("proxy-module")
 include("signs-bukkit-shared")
 include("signs-bukkit-1_8")
 include("signs-bukkit-1_13")

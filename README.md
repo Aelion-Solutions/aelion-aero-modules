@@ -50,12 +50,37 @@ Parties for the whole network: players invite friends and enter games together. 
 
 A party has up to 8 players (`max-size`). A leader with `aelion.party.size.<number>` can have more, up to 100. Limits, times and all texts are in the module's `config.yml`.
 
+## Aelion Proxy
+
+Server list text, tab list and maintenance for the network. It is an [Aero module](https://github.com/Aelion-Solutions/aelion-aero#aero-modules) for the proxy, not a plugin of its own, and runs on Velocity and BungeeCord.
+
+- **Server list:** your own text and player limit, and a second text during maintenance. The limit counts the players on this proxy.
+- **Tab list:** header and footer with server name, group and player count.
+- **Maintenance:** closes the network or one group for everyone who is not on the allow list. It stays on after a restart.
+
+| Command | Description |
+| --- | --- |
+| `/maintenance` | Show what is closed |
+| `/maintenance on`, `/maintenance off` | Close or open the network. Closing disconnects everyone who is not allowed in |
+| `/maintenance on <group>`, `/maintenance off <group>` | Close or open a group, including servers that start later. Players already there can stay |
+| `/maintenance add <player>`, `/maintenance remove <player>` | Edit the allow list |
+| `/maintenance list` | Show the allow list |
+
+| Permission | Description |
+| --- | --- |
+| `aelion.proxy.maintenance` | Use `/maintenance` and join during maintenance |
+| `aelion.aero.maintenance.bypass` | Join during maintenance |
+| `aelion.proxy.join-full` | Join when the player limit is reached |
+
+Settings and texts are in the module's `config.yml`; `/ae modules reload proxy` applies changes. With several proxies, each one has its own settings, player limit and maintenance state, so run `/maintenance` on all of them. `/ae maintenance` from Aero is separate: it only marks servers that are running right now and is forgotten on a restart.
+
 ## Version Bands
 
 | Module | Release Artifact | Platform |
 | --- | --- | --- |
 | `plugins-common` | (shared library) | Shared helpers (Java 8) |
 | `party-proxy` | `aelion-party-<ver>.jar` | Aero module for Velocity (Java 17) |
+| `proxy-module` | `aelion-proxy-<ver>.jar` | Aero module for Velocity and BungeeCord (Java 21) |
 | `signs-bukkit-shared` | (shared library) | Core AelionSigns logic (Java 8 / Spigot API) |
 | `signs-bukkit-1_8` | `aelion-signs-bukkit-1_8-<ver>.jar` | Spigot / Paper **1.8 – 1.12.2** |
 | `signs-bukkit-1_13` | `aelion-signs-bukkit-1_13-<ver>.jar` | Spigot / Paper / Purpur **1.13 – 1.16.5** |
@@ -105,7 +130,7 @@ Requires **JDK 25** (for `signs-paper-26`) and **JDK 21** (for legacy bands). `c
 ./gradlew build
 ```
 
-To test against an unreleased local `aero-api` build, publish it from `aelion-aero` first with `./gradlew :aero-api:publishToMavenLocal`. `party-proxy` also needs `:aero-module-api:publishToMavenLocal`, with the version from `aeroModuleApiVersion` in `gradle.properties`.
+To test against an unreleased local `aero-api` build, publish it from `aelion-aero` first with `./gradlew :aero-api:publishToMavenLocal`. `party-proxy` and `proxy-module` also need `:aero-module-api:publishToMavenLocal`, and `proxy-module` the same for `:aero-module-api-velocity` and `:aero-module-api-bungee`, with the version from `aeroModuleApiVersion` in `gradle.properties`.
 
 ## License
 
