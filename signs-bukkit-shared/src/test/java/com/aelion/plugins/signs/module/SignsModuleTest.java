@@ -188,6 +188,8 @@ class SignsModuleTest {
             switch (method.getName()) {
                 case "plugin":
                     return aero;
+                case "version":
+                    return "1.2.3";
                 case "logger":
                     return logger;
                 case "dataFolder":

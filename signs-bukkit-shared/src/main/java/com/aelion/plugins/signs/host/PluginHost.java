@@ -34,6 +34,11 @@ public final class PluginHost implements SignsHost {
     }
 
     @Override
+    public String version() {
+        return plugin.getDescription().getVersion();
+    }
+
+    @Override
     public File dataFolder() {
         return plugin.getDataFolder();
     }

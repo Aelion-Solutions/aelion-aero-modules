@@ -46,6 +46,11 @@ final class ModuleHost implements SignsHost {
     }
 
     @Override
+    public String version() {
+        return context.version();
+    }
+
+    @Override
     public File dataFolder() {
         return context.dataFolder().toFile();
     }

@@ -17,6 +17,8 @@ public interface SignsHost {
 
     Logger logger();
 
+    String version();
+
     /** Folder with {@code config.yml} and {@code signs.yml}. */
     File dataFolder();
 

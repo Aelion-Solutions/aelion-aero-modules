@@ -1,7 +1,6 @@
 package com.aelion.plugins.signs;
 
 import com.aelion.aero.api.AeroFleetService;
-import com.aelion.plugins.common.PluginsVersion;
 import com.aelion.plugins.signs.command.SignsCommand;
 import com.aelion.plugins.signs.config.SignsConfig;
 import com.aelion.plugins.signs.host.PluginHost;
@@ -87,9 +86,9 @@ public final class SignsBootstrap {
         running = true;
 
         if (store.isEmpty()) {
-            host.logger().info("Aelion Signs enabled in zero-sign inert mode (v" + PluginsVersion.VERSION + ")");
+            host.logger().info("Aelion Signs enabled in zero-sign inert mode (v" + host.version() + ")");
         } else {
-            host.logger().info("Aelion Signs enabled with " + store.size() + " signs (v" + PluginsVersion.VERSION + ")");
+            host.logger().info("Aelion Signs enabled with " + store.size() + " signs (v" + host.version() + ")");
         }
     }
 

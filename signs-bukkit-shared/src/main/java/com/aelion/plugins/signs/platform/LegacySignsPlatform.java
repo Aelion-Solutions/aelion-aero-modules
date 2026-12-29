@@ -1,7 +1,7 @@
 package com.aelion.plugins.signs.platform;
 
 import com.aelion.plugins.signs.util.ColorMessages;
-import java.util.HashSet;
+import java.util.Set;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -12,7 +12,7 @@ import org.bukkit.material.MaterialData;
 import org.bukkit.material.Sign;
 
 /**
- * Spigot 1.8-1.12: legacy MaterialData wall-sign facing + getTargetBlock(HashSet&lt;Byte&gt;).
+ * Spigot 1.8-1.12: legacy MaterialData wall-sign facing + getTargetBlock(Set&lt;Material&gt;).
  */
 @SuppressWarnings("deprecation")
 public final class LegacySignsPlatform implements SignsPlatform {
@@ -58,7 +58,7 @@ public final class LegacySignsPlatform implements SignsPlatform {
 
     @Override
     public Block getTargetBlock(Player player, int maxDistance) {
-        return player.getTargetBlock((HashSet<Byte>) null, maxDistance);
+        return player.getTargetBlock((Set<Material>) null, maxDistance);
     }
 
     @Override
