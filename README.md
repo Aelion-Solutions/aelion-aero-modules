@@ -132,7 +132,7 @@ Requires **JDK 25** (for `signs-paper-26`) and **JDK 21** (for legacy bands). `c
 ./gradlew build
 ```
 
-To test against an unreleased local `aero-api` build, publish it from `aelion-aero` first with `./gradlew :aero-api:publishToMavenLocal`. `party-proxy` and `proxy-module` also need `:aero-module-api:publishToMavenLocal`, and `proxy-module` the same for `:aero-module-api-velocity` and `:aero-module-api-bungee`, with the version from `aeroModuleApiVersion` in `gradle.properties`.
+To test against an unreleased local `aero-api` build, publish it from `aelion-aero` first with `./gradlew :aero-api:publishToMavenLocal`. `party-proxy`, `proxy-module` and `signs-bukkit-shared` also need `:aero-module-api:publishToMavenLocal`, `signs-bukkit-shared` the same for `:aero-module-api-bukkit`, and `proxy-module` for `:aero-module-api-velocity` and `:aero-module-api-bungee`, with the version from `aeroModuleApiVersion` in `gradle.properties`.
 
 ## License
 
