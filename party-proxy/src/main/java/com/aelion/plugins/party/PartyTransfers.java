@@ -39,11 +39,13 @@ final class PartyTransfers {
     /** A running move of a whole party. */
     private static final class Move {
         final long startedAt;
+        final List<UUID> players;
         /** Server the leader is sent to, known once Aero picked it. */
         volatile String target;
 
-        Move(long startedAt) {
+        Move(long startedAt, List<UUID> players) {
             this.startedAt = startedAt;
+            this.players = players;
         }
     }
 
@@ -89,7 +91,12 @@ final class PartyTransfers {
             messages.send(leader, "move-running");
             return;
         }
+        List<UUID> moving = List.of();
         if (running != null && change.startedByAero()) {
+            if (running.target == null || running.target.equals(change.to())) {
+                // The move takes care of its own players and reports who was left behind.
+                moving = running.players;
+            }
             running.target = change.to();
         }
         if (context.fleet().serverRole(change.to()) != ServerRole.BACKEND) {
@@ -97,17 +104,17 @@ final class PartyTransfers {
         }
         if (change.startedByAero()) {
             // Never cancelled: Aero already holds a slot for the leader.
-            afterArrival(leader, change.from(), change.to(), ARRIVAL_CHECKS);
+            afterArrival(leader, change.from(), change.to(), moving, ARRIVAL_CHECKS);
             return;
         }
         List<UUID> together = new ArrayList<>();
         together.add(leader);
         together.addAll(followers(party, change.from()));
         if (together.size() == 1) {
-            afterArrival(leader, change.from(), change.to(), ARRIVAL_CHECKS);
+            afterArrival(leader, change.from(), change.to(), List.of(), ARRIVAL_CHECKS);
             return;
         }
-        Move move = new Move(now);
+        Move move = new Move(now, together);
         change.cancel();
         boolean first = running == null
                 ? moves.putIfAbsent(leader, move) == null
@@ -236,8 +243,10 @@ final class PartyTransfers {
     /**
      * Once the leader has arrived, bring members Aero is not moving already. Whoever is still
      * elsewhere a little later gets the button.
+     *
+     * @param moving players in the move that brought the leader here
      */
-    private void afterArrival(UUID leader, String from, String to, int checksLeft) {
+    private void afterArrival(UUID leader, String from, String to, List<UUID> moving, int checksLeft) {
         context.scheduler().runLater(() -> {
             Party party = parties.of(leader);
             if (party == null || !party.isLedBy(leader)) {
@@ -249,12 +258,12 @@ final class PartyTransfers {
                 boolean onTheWay = context.player(leader).isPresent()
                         && (server.isEmpty() || server.get().equals(from));
                 if (checksLeft > 1 && onTheWay) {
-                    afterArrival(leader, from, to, checksLeft - 1);
+                    afterArrival(leader, from, to, moving, checksLeft - 1);
                 }
                 return;
             }
             List<UUID> followers = followers(party, from);
-            followers.removeIf(member -> isOnItsWay(member, to));
+            followers.removeIf(member -> moving.contains(member) || isOnItsWay(member, to));
             if (!followers.isEmpty()) {
                 bring(leader, followers, to);
             }

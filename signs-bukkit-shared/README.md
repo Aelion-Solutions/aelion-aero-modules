@@ -71,6 +71,7 @@ Command root: `/aesign` (aliases: `/signs`, `/asign`). All commands require `ael
 - **Animation:** `tick-ms`, `sync-mode` (`global` or `per-sign`), `only-when-players-near` + `player-near-radius`, and per-state `mode` (`loop` or `pingpong`).
 - **Click Feedback & VIP Join:** `vip-join-full: true` plus configurable ActionBar messages and sounds for `connecting`, `connecting-vip`, `full`, `draining`, `ingame`, `cooldown`, and `denied`.
 - **Forcefield:** `shape` (`sphere` or `box`), `radius`, `height`, `y-offset`, `strength`, `vertical-strength`, `check-interval-ticks`, `cooldown-ms`, `apply-when`, optional `particles` and `sound`.
+- **Servers nobody can join:** A running server that Aelion Cloud reports as not joinable, for example on a cordoned node or closed by a plugin, does not show as `empty` or `online`. The sign shows another server of the group or `searching`. Full and starting servers keep their own state, and so do servers whose plugin reports a known game state such as `INGAME` or `MAINTENANCE`.
 - **Visibility Filters (`member-filter`, `group-filters`):** `require-all` / `reject-any` rules supporting `name-contains`, `name-matches`, `live-status`, `players-min`, `players-max`, `joinable`, `motd-contains`, and `motd-matches`.
 
 ## Placeholders

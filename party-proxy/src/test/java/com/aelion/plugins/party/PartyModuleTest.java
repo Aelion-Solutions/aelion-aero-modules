@@ -297,11 +297,27 @@ class PartyModuleTest {
 
         assertEquals("sky-1", ben.server);
         assertEquals("lobby-2", cleo.server);
+        proxy.advance(10);
         assertEquals(List.of("move-left-behind Cleo"), alex.read());
+        assertEquals(List.of("move-left-behind Cleo", "leader-elsewhere Alex sky-1 leader-elsewhere-join"), cleo.read());
 
         proxy.failing.clear();
         alex.run("party warp");
         assertEquals("sky-1", cleo.server);
+    }
+
+    @Test
+    void membersFollowWhenAeroSendsTheLeaderOnDuringAMove() {
+        proxy.freeSlots.put("sky-2", 8);
+        proxy.slow.add("Ben");
+        proxy.click(alex, "sky-1");
+        proxy.slow.clear();
+        assertEquals(List.of("sky-1", "lobby-1", "sky-1", "lobby-1"), servers());
+
+        proxy.moveByAero(alex, "sky-2");
+        proxy.advance(1);
+
+        assertEquals(List.of("sky-2", "sky-2", "sky-2", "lobby-1"), servers());
     }
 
     @Test
