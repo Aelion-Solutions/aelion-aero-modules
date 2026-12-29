@@ -1,0 +1,57 @@
+# Colours use & codes, or &#RRGGBB for any colour.
+
+server-list:
+  # Up to two lines. {online} and {max} show the player numbers. An empty list keeps the proxy's own text.
+  # text:
+  #   - "&d&lMy Network"
+  #   - "&7{online} players online"
+  text: []
+
+  # Most players on this proxy, also shown in the server list. 0 keeps the proxy's own number and lets everyone in.
+  # Players with aelion.proxy.join-full can always join.
+  player-limit: 0
+
+  # Shown while the network is in maintenance.
+  maintenance-text:
+    - "&#F59E0B&lMaintenance"
+    - "&7We will be back soon."
+  # Shown in place of the player numbers. An empty text keeps them.
+  maintenance-version: "&cMaintenance"
+
+tab-list:
+  enabled: true
+  refresh-seconds: 5
+  # {player}, {server}, {group}, {online} and {max}. A line with {group} is left out on servers without a group.
+  header:
+    - "&f&l{server}"
+    - "&7{group}"
+  footer:
+    - "&7Players online: &f{online}"
+
+# Switched with /maintenance. What is closed and who is allowed in is kept in maintenance.txt.
+maintenance:
+  # Disconnect players who are not allowed in when the network closes.
+  disconnect-players: true
+  kick-text:
+    - "&#F59E0B&lMaintenance"
+    - ""
+    - "&7The network is closed right now. Please try again later."
+
+messages:
+  full: "&cThe network is full."
+  group-closed: "&c{group} is in maintenance."
+  usage: "&7/maintenance &f<on|off> [group]&7, &f<add|remove> <player>&7, &flist&7, &fstatus"
+  unknown-group: "&cThere is no group called {group}."
+  network-on: "&7The network is now in &6maintenance&7."
+  network-off: "&7The network is &aopen &7again."
+  group-on: "&f{group}&7 is now in &6maintenance&7. Players already there can stay."
+  group-off: "&f{group}&7 is &aopen &7again."
+  no-change: "&7Nothing to change."
+  invalid-name: "&cThat is not a player name."
+  added: "&f{player}&7 can join during maintenance."
+  removed: "&f{player}&7 can no longer join during maintenance."
+  list: "&7Allowed during maintenance ({count}): &f{players}"
+  status-open: "&7The network is &aopen&7."
+  status-closed: "&7The network is in &6maintenance&7."
+  status-groups: "&7Groups in maintenance: &f{groups}"
+  not-saved: "&cThis could not be saved and ends when the proxy restarts. See the log."

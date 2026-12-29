@@ -1,0 +1,8 @@
+name: AelionSigns
+version: "1"
+main: com.aelion.plugins.signs.Unused
+permissions:
+  aelion.signs.admin:
+    default: op
+  aelion.signs.join-full:
+    default: false

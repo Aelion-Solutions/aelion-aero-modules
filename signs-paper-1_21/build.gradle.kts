@@ -10,7 +10,8 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.processResources {
     val props = mapOf("version" to project.version.toString())
-    filesMatching("plugin.yml") {
+    inputs.properties(props)
+    filesMatching(listOf("plugin.yml", "aero-module.json")) {
         expand(props)
     }
 }
