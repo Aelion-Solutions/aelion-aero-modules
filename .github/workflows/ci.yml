@@ -3,10 +3,11 @@ name: CI
 on:
   push:
     branches: [main]
-    # A green run on main publishes a release (release.yml). Documentation and pictures don't need one.
+    # A green run on main publishes a release (release.yml). Documentation, pictures and the website in docs/ don't need one.
     paths-ignore:
       - '**/*.md'
       - '**/images/**'
+      - 'docs/**'
   pull_request:
     branches: [main]
   workflow_dispatch:
