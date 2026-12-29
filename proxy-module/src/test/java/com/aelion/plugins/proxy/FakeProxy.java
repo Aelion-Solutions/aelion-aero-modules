@@ -73,6 +73,7 @@ final class FakeProxy implements ProxyFeatures.Platform {
     final List<String> warnings = new ArrayList<>();
     final Sender console = new Sender("CONSOLE");
     final ProxyFeatures features;
+    boolean fleetForbidden;
     private final Path folder;
     private Runnable remember;
     private Runnable refresh;
@@ -151,6 +152,12 @@ final class FakeProxy implements ProxyFeatures.Platform {
         return new FleetSnapshot(servers, List.of(), servers.isEmpty() ? 0 : 1);
     }
 
+    private <T> T allowed(T answer) {
+        if (fleetForbidden) {
+            throw new SecurityException("not whitelisted");
+        }
+        return answer;
+    }
 
     /** Implements only the methods given here; every other call fails the test. */
     private static <T> T fake(Class<T> type, Map<String, Function<Object[], Object>> methods) {
@@ -165,8 +172,8 @@ final class FakeProxy implements ProxyFeatures.Platform {
 
     private ProxyModuleContext context() {
         AeroFleetService fleet = fake(AeroFleetService.class, Map.of(
-                "listServers", args -> servers,
-                "snapshot", args -> snapshot(),
+                "listServers", args -> allowed(servers),
+                "snapshot", args -> allowed(snapshot()),
                 "listGroups", args -> List.of(new FleetGroupSnapshot(
                         "g1", "Sky Wars", "ACTIVE", 0, 0, 1, "online", List.of()))));
         ModuleConfig config = fake(ModuleConfig.class, Map.of(

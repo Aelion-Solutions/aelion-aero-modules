@@ -1,5 +1,6 @@
 package com.aelion.plugins.proxy;
 
+import com.aelion.aero.api.AeroFleetService;
 import com.aelion.aero.api.FleetServerSnapshot;
 import com.aelion.aero.api.FleetSnapshot;
 import com.aelion.aero.module.ModulePlayer;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /** Everything that works the same on every proxy type. */
@@ -49,6 +51,7 @@ final class ProxyFeatures {
     private final Platform platform;
     private final Maintenance maintenance;
     private ModuleTask tabListTask;
+    private volatile boolean fleetRefused;
 
     ProxyFeatures(ProxyModuleContext context, Platform platform) {
         this.context = context;
@@ -131,8 +134,8 @@ final class ProxyFeatures {
     }
 
     private void rememberServers() {
-        FleetSnapshot fleet = context.fleet().snapshot();
-        if (fleet.fetchedAtMillis() == 0) {
+        FleetSnapshot fleet = readFleet(AeroFleetService::snapshot, null);
+        if (fleet == null || fleet.fetchedAtMillis() == 0) {
             return;
         }
         Map<String, String> groups = new LinkedHashMap<>();
@@ -228,12 +231,26 @@ final class ProxyFeatures {
 
     private FleetServerSnapshot findServer(String proxyName) {
         String wanted = registryName(proxyName);
-        for (FleetServerSnapshot server : context.fleet().listServers()) {
+        for (FleetServerSnapshot server : readFleet(AeroFleetService::listServers, List.<FleetServerSnapshot>of())) {
             if (wanted.equals(registryName(server.proxyName()))) {
                 return server;
             }
         }
         return null;
+    }
+
+    /** Aero refuses fleet reads if its API whitelist says so; closed groups must stay closed then. */
+    private <T> T readFleet(Function<AeroFleetService, T> read, T fallback) {
+        try {
+            return read.apply(context.fleet());
+        } catch (SecurityException e) {
+            if (!fleetRefused) {
+                fleetRefused = true;
+                context.logger().warn("Aero does not let this module read the server list, so closed groups"
+                        + " only cover servers that were known before: " + e.getMessage());
+            }
+            return fallback;
+        }
     }
 
     /**

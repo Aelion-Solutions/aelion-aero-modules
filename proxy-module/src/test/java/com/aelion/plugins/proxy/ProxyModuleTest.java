@@ -132,6 +132,19 @@ class ProxyModuleTest {
     }
 
     @Test
+    void closedGroupStaysClosedWhenAeroForbidsFleetReads() throws Exception {
+        proxy.run(proxy.console, "on Sky Wars");
+        restart();
+        proxy.fleetForbidden = true;
+        proxy.updateFleet();
+
+        Sender alex = proxy.join("Alex");
+        assertEquals("group-closed", proxy.connect(alex, "sky1"));
+        assertNull(proxy.connect(alex, "lobby"));
+        assertEquals(1, proxy.warnings.size());
+    }
+
+    @Test
     void groupThatIsGoneCanStillBeOpened() throws Exception {
         Files.write(folder.resolve("maintenance.txt"), List.of("network open", "group old Old Games"));
         restart();
