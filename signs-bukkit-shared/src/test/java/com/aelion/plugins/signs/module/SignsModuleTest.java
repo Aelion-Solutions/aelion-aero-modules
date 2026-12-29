@@ -98,6 +98,22 @@ class SignsModuleTest {
     }
 
     @Test
+    void cleansUpWhenItCannotStartOnReload() throws Exception {
+        write("signs.yml", "signs:\n- {world: world, x: 1, y: 64, z: 2, target-group: bedwars}\n");
+        write("config.yml", "enabled: false\n");
+        module.enable(context());
+
+        write("config.yml", "enabled: true\n");
+        commandTaken = true;
+        assertThrows(IllegalStateException.class, module::reload);
+        assertEquals(0, activeTimers);
+
+        commandTaken = false;
+        module.reload();
+        assertEquals(1, commands.size());
+    }
+
+    @Test
     void cleansUpWhenItCannotStart() throws Exception {
         write("signs.yml", "signs:\n- {world: world, x: 1, y: 64, z: 2, target-group: bedwars}\n");
         commandTaken = true;

@@ -45,8 +45,14 @@ public abstract class SignsModule implements AeroModule<BukkitModuleContext> {
     public final void reload() {
         if (bootstrap.isRunning()) {
             bootstrap.reload();
-        } else {
+            return;
+        }
+        try {
             bootstrap.enable();
+        } catch (RuntimeException | LinkageError e) {
+            // The module stays loaded, so the next reload must find nothing registered.
+            bootstrap.disable();
+            throw e;
         }
     }
 

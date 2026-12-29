@@ -18,9 +18,10 @@ The same JAR runs in two ways. Commands, permissions and signs are the same in b
 | `config.yml`, `signs.yml` | `plugins/AelionSigns/` | `plugins/AelionAero/modules/signs/` |
 | Needs | Aero | Aero 0.7.20 or newer |
 
-- On the first start as a module, Aero copies `plugins/AelionSigns/` into the module's folder and leaves the original alone. Templates that contain the old folder keep working. Later changes are only made in the module's folder.
+- On the first start as a module, Aero copies `plugins/AelionSigns/` into the module's folder and leaves the original alone. Templates that contain the old folder keep working. Later changes are only made in the module's folder, so copy `signs.yml` back before you return to the plugin.
 - While the `AelionSigns` plugin is still installed, Aero skips the module, so both never run at once.
-- `/aes modules reload signs` does the same as `/signs reload`. It can also start Signs after `enabled: false` was removed.
+- `/aes modules reload signs` reads the files again, as `/signs reload` does. It can also start Signs after `enabled: false` was removed.
+- If `config.yml` is not valid YAML, the plugin uses the defaults, but Aero does not load the module and reports it as failed.
 - As a module, answers to commands from RCON or command blocks appear in the server console.
 
 ## Version Bands
