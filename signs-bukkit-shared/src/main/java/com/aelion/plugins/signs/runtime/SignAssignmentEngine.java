@@ -22,8 +22,9 @@ import java.util.Set;
 /**
  * Assigns one displayable group member to each free wall sign.
  *
- * <p>Display eligibility uses liveStatus (+ config filters), not solely {@code joinable}.
- * Connect remains gated on joinable + proxy name at click time.
+ * <p>A running server only shows as empty or online while players can join it. Full, in-game,
+ * starting and draining servers keep their own state. Connect checks joinable + proxy name again
+ * at click time.
  */
 public final class SignAssignmentEngine {
 
@@ -173,14 +174,13 @@ public final class SignAssignmentEngine {
         String safeProxyName = SignWallService.isValidProxyName(member.proxyName())
                 ? member.proxyName().trim()
                 : null;
-        boolean joinable = safeProxyName != null && member.joinable();
         sign.assign(
                 member.id(),
                 safeProxyName,
                 member.name(),
                 member.currentPlayers(),
                 member.maxPlayers(),
-                joinable,
+                isJoinable(member),
                 member.motd(),
                 member.customState(),
                 state.configKey()
@@ -215,7 +215,7 @@ public final class SignAssignmentEngine {
             return false;
         }
         SignLayoutState state = deriveMemberState(member);
-        // Display RUNNING (empty/online/full), STARTING, INGAME, DRAINING — not raw searching/offline.
+        // Display joinable RUNNING (empty/online), FULL, STARTING, INGAME, DRAINING — not raw searching/offline.
         if (state == SignLayoutState.SEARCHING || state == SignLayoutState.OFFLINE) {
             return false;
         }
@@ -289,14 +289,19 @@ public final class SignAssignmentEngine {
             return fromCustom;
         }
 
-        if (member.currentPlayers() <= 0) {
-            return SignLayoutState.EMPTY;
-        }
         // maxPlayers <= 0 means unknown — never treat as full
         if (member.maxPlayers() > 0 && member.currentPlayers() >= member.maxPlayers()) {
             return SignLayoutState.FULL;
         }
-        return SignLayoutState.ONLINE;
+        // Cordoned node, readiness gate or closed by a plugin: a click would be refused, so don't look open.
+        if (!isJoinable(member)) {
+            return SignLayoutState.SEARCHING;
+        }
+        return member.currentPlayers() <= 0 ? SignLayoutState.EMPTY : SignLayoutState.ONLINE;
+    }
+
+    private static boolean isJoinable(FleetServerSnapshot member) {
+        return member.joinable() && SignWallService.isValidProxyName(member.proxyName());
     }
 
     static SignLayoutState mapCustomState(String rawCustomState) {
@@ -377,6 +382,10 @@ public final class SignAssignmentEngine {
 
     private SignLayoutState sanitizeIdleState(SignLayoutState state) {
         if (state == SignLayoutState.FULL && config.switchToSearchingWhenFull()) {
+            return SignLayoutState.SEARCHING;
+        }
+        // Without an assigned server there is nothing to join, so the sign must not look open.
+        if (state == SignLayoutState.EMPTY || state == SignLayoutState.ONLINE) {
             return SignLayoutState.SEARCHING;
         }
         return state;
