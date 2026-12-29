@@ -2,6 +2,7 @@ name: Release
 
 # Automatically tags vMAJOR.MINOR.<commit-count> and publishes JARs, SHA256SUMS.txt,
 # and provenance attestations after every green push to main.
+# Pushes that only change documentation or pictures skip CI on main, so they publish nothing.
 # To start a new minor/major line, tag v<MAJOR>.<MINOR>.0 and update version in gradle.properties.
 
 on:
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Optional existing git tag to rebuild and upload assets for (e.g. v0.3.28)"
+        description: "Optional existing git tag to rebuild (e.g. v0.3.70). Up to v0.3.61, also choose that tag under 'Use workflow from'"
         required: false
         default: ""
         type: string
@@ -89,24 +90,7 @@ jobs:
       - name: Stage release artifacts and SHA256SUMS.txt
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          mkdir -p dist/release
-          cp compat/signs-compat.yml dist/release/
-          cp compat/npcs-compat.yml dist/release/
-          cp "npcs-paper/build/libs/aelion-npcs-${VERSION}.jar" dist/release/
-          cp "party-proxy/build/libs/aelion-party-${VERSION}.jar" dist/release/
-          cp "proxy-module/build/libs/aelion-proxy-${VERSION}.jar" dist/release/
-          for mod in \
-            signs-bukkit-1_8 \
-            signs-bukkit-1_13 \
-            signs-paper-1_17 \
-            signs-paper-1_21 \
-            signs-paper-26
-          do
-            cp "${mod}/build/libs/aelion-${mod}-${VERSION}.jar" dist/release/
-          done
-          (cd dist/release && sha256sum aelion-* signs-compat.yml npcs-compat.yml | sort -k2 > SHA256SUMS.txt && cat SHA256SUMS.txt)
+        run: bash scripts/stage_release.sh "$VERSION"
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
@@ -133,7 +117,7 @@ jobs:
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: Aelion Cloud Plugins ${{ steps.version.outputs.tag }}
+          name: Aelion Aero Modules ${{ steps.version.outputs.tag }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: dist/release/*

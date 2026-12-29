@@ -1,0 +1,32 @@
+java {
+    disableAutoTargetJvm()
+}
+
+dependencies {
+    compileOnly("org.spigotmc:spigot-api:1.8.8-R0.1-SNAPSHOT")
+    implementation(project(":signs-shared"))
+    compileOnly("com.aelion.aero:aero-api:${property("aeroApiVersion")}")
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(8)
+}
+
+tasks.processResources {
+    val props = mapOf("version" to project.version.toString())
+    inputs.properties(props)
+    filesMatching(listOf("plugin.yml", "aero-module.json")) {
+        expand(props)
+    }
+}
+
+tasks.jar {
+    dependsOn(configurations.runtimeClasspath)
+    dependsOn(":signs-shared:jar")
+    dependsOn(":common:jar")
+    archiveFileName.set("aelion-signs-bukkit-1_8-${project.version}.jar")
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from({
+        configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) }
+    })
+}

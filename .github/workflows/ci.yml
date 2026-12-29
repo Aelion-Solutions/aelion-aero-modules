@@ -3,6 +3,10 @@ name: CI
 on:
   push:
     branches: [main]
+    # A green run on main publishes a release (release.yml). Documentation and pictures don't need one.
+    paths-ignore:
+      - '**/*.md'
+      - '**/images/**'
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -56,3 +60,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check release artifacts
+        run: bash scripts/stage_release.sh "$VERSION"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}

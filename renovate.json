@@ -41,7 +41,7 @@
       ]
     },
     {
-      "description": "plugins-common and signs-bukkit-shared target Java 8 bytecode; JUnit 6 requires Java 17+",
+      "description": "common and signs-shared target Java 8 bytecode; JUnit 6 requires Java 17+",
       "matchManagers": [
         "gradle"
       ],
@@ -57,7 +57,7 @@
         "gradle"
       ],
       "matchFileNames": [
-        "signs-paper-1_17/**"
+        "modules/signs/paper-1_17/**"
       ],
       "matchPackageNames": [
         "io.papermc.paper:paper-api"
@@ -65,13 +65,12 @@
       "enabled": false
     },
     {
-      "description": "signs-paper-1_21 and npcs-paper target Paper 1.21 (Java 21); signs-paper-26 tracks Paper 26",
+      "description": "signs-paper-1_21 targets Paper 1.21 (Java 21); signs-paper-26 tracks Paper 26",
       "matchManagers": [
         "gradle"
       ],
       "matchFileNames": [
-        "signs-paper-1_21/**",
-        "npcs-paper/**"
+        "modules/signs/paper-1_21/**"
       ],
       "matchPackageNames": [
         "io.papermc.paper:paper-api"

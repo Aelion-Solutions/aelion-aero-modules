@@ -62,15 +62,19 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "aelion-cloud-plugins"
+rootProject.name = "aelion-aero-modules"
 
-include("plugins-common")
-include("npcs-paper")
-include("party-proxy")
-include("proxy-module")
-include("signs-bukkit-shared")
-include("signs-bukkit-1_8")
-include("signs-bukkit-1_13")
-include("signs-paper-1_17")
-include("signs-paper-1_21")
-include("signs-paper-26")
+fun module(name: String, path: String) {
+    include(name)
+    project(":$name").projectDir = file(path)
+}
+
+module("common", "common")
+module("party", "modules/party")
+module("proxy", "modules/proxy")
+module("signs-shared", "modules/signs/shared")
+module("signs-bukkit-1_8", "modules/signs/bukkit-1_8")
+module("signs-bukkit-1_13", "modules/signs/bukkit-1_13")
+module("signs-paper-1_17", "modules/signs/paper-1_17")
+module("signs-paper-1_21", "modules/signs/paper-1_21")
+module("signs-paper-26", "modules/signs/paper-26")
