@@ -17,6 +17,7 @@ build/
 .settings/
 bin/
 out/
+dist/
 
 # OS
 .DS_Store

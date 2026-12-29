@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aelion Aero modules</title>
+<meta name="description" content="Aelion Aero connects Minecraft servers and proxies to Aelion Cloud. Its modules add join signs, parties, a tab list and maintenance.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta property="og:title" content="Aelion Aero modules">
+<meta property="og:description" content="Join signs, parties, a tab list and maintenance for Minecraft networks on Aelion Cloud.">
+<meta property="og:image" content="https://aelion-solutions.github.io/aelion-aero-modules/images/signs.jpg">
+<link rel="icon" href="images/favicon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="wrap">
+  <a class="logo" href="https://github.com/Aelion-Solutions/aelion-cloud">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="images/logo-wordmark.svg">
+      <img src="images/logo-wordmark-light.svg" alt="Aelion Cloud" width="150" height="52">
+    </picture>
+  </a>
+  <nav>
+    <a href="#modules">Modules</a>
+    <a href="#versions">Versions</a>
+    <a href="#aero">Aero</a>
+    <a href="https://github.com/Aelion-Solutions/aelion-aero-modules">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero wrap">
+  <div>
+    <h1>Modules for your Minecraft network</h1>
+    <p>Aelion Aero connects your servers and proxies to Aelion Cloud. Modules add what your players see: join signs, parties, a tab list and maintenance.</p>
+    <p class="links">
+      <a class="button" href="https://github.com/Aelion-Solutions/aelion-aero-modules/releases/latest">Download the latest release</a>
+      <a href="https://github.com/Aelion-Solutions/aelion-cloud">Get Aelion Cloud</a>
+    </p>
+  </div>
+  <img src="images/signs.jpg" alt="A player clicks a join sign and connects to a BedWars server" width="1280" height="720">
+</section>
+
+<section id="modules" class="band">
+  <div class="wrap">
+    <h2>Modules</h2>
+
+    <article>
+      <img src="images/signs-wall.jpg" alt="A wall of join signs in a lobby" width="1280" height="720" loading="lazy">
+      <div>
+        <h3>Signs</h3>
+        <p>Join signs for your lobby. Each sign shows a free server with its player count and state, and a click joins it. A wizard sets up a whole wall at once.</p>
+        <p class="runs">Runs on Paper servers</p>
+        <a href="https://github.com/Aelion-Solutions/aelion-aero-modules/tree/main/modules/signs">Commands and settings for Signs</a>
+      </div>
+    </article>
+
+    <article>
+      <img src="images/party.jpg" alt="Party invitation, member list and party chat" width="1280" height="720" loading="lazy">
+      <div>
+        <h3>Party</h3>
+        <p>Players invite friends and enter games together. When the leader joins a round, the others in the lobby come along. Parties have their own chat.</p>
+        <p class="runs">Runs on Velocity</p>
+        <a href="https://github.com/Aelion-Solutions/aelion-aero-modules/tree/main/modules/party">Commands and settings for Party</a>
+      </div>
+    </article>
+
+    <article>
+      <img src="images/proxy.jpg" alt="Tab list with server name, group and player count" width="1280" height="720" loading="lazy">
+      <div>
+        <h3>Proxy</h3>
+        <p>Your own server list text, a tab list with server and player count, and a maintenance mode for the network or a single group.</p>
+        <p class="runs">Runs on Velocity and BungeeCord</p>
+        <a href="https://github.com/Aelion-Solutions/aelion-aero-modules/tree/main/modules/proxy">Commands and settings for Proxy</a>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section class="wrap" id="install">
+  <h2>Add a module</h2>
+  <div class="two">
+    <div>
+      <h3>In Aelion Cloud</h3>
+      <p>Open the <b>Modules</b> tab of a proxy or standalone server, or <b>Templates → Actions → Modules</b> for servers of a template. Pick the module and restart the server. Aelion Cloud downloads the right file.</p>
+      <p class="note">Needs Aelion Cloud 0.8.0-nightly.4 or newer. Proxy appears in the list in the version after that.</p>
+    </div>
+    <div>
+      <h3>By hand</h3>
+      <p>Take the JAR from the <a href="https://github.com/Aelion-Solutions/aelion-aero-modules/releases/latest">latest release</a>. Signs also works as a normal plugin in <code>plugins/</code> next to Aero. For Party and Proxy, follow the <a href="https://github.com/Aelion-Solutions/aelion-aero#aero-modules">Aero guide</a>.</p>
+    </div>
+  </div>
+</section>
+
+<section id="versions" class="band">
+  <div class="wrap">
+    <h2>Tested versions</h2>
+    <p>Tested means we ran it on a real server. Everything else is not officially supported yet: use it with caution and try it on a test server first.</p>
+    <table>
+      <thead><tr><th>Module</th><th>Tested</th><th>Use with caution</th></tr></thead>
+      <tbody>
+        <tr><th>Signs</th><td data-l="Tested">Minecraft 1.8.8, 1.12.2, 1.16.5, 1.17.1, 1.20.6 and 26.4.1, on Paper</td><td data-l="Use with caution">Other versions from 1.8 to 26.4, Spigot and Purpur</td></tr>
+        <tr><th>Party</th><td data-l="Tested">Velocity 4.4.1</td><td data-l="Use with caution">Other Velocity 4.4 versions. BungeeCord and Waterfall are not supported</td></tr>
+        <tr><th>Proxy</th><td data-l="Tested">Velocity 4.4.1</td><td data-l="Use with caution">BungeeCord, so far only tested with bots, and Waterfall</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Modules need Aero 0.7.20 or newer, and 0.7.24 on Minecraft 1.17.1 and older.</p>
+  </div>
+</section>
+
+<section id="aero" class="wrap">
+  <h2>Aelion Aero</h2>
+  <div class="two">
+    <div>
+      <p>Aero is the plugin behind the modules. It runs on every server and proxy, reports players and state to Aelion Cloud and moves players between servers. Aelion Cloud installs the right JAR by itself.</p>
+      <ul>
+        <li><b>Join queue:</b> players wait for a free server and are sent there when it is ready (Velocity).</li>
+        <li><b>Graceful drain:</b> players are moved away before a server stops.</li>
+        <li><b>Platforms:</b> Paper and Spigot from 1.8, Velocity from 4.4.1, BungeeCord and Waterfall.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>For developers</h3>
+      <p>Your own plugins can read live server data and send players around with <code>aero-api</code>.</p>
+      <pre><code>AeroFleetService aero = Bukkit.getServicesManager()
+    .load(AeroFleetService.class);
+
+aero.transferToGroup(player.getUniqueId(), "bedwars");</code></pre>
+      <p><a href="https://github.com/Aelion-Solutions/aelion-aero#developer-api-aero-api">Read the API guide</a></p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <span>Aelion Solutions</span>
+  <a href="https://github.com/Aelion-Solutions/aelion-cloud">Aelion Cloud</a>
+  <a href="https://github.com/Aelion-Solutions/aelion-aero">Aelion Aero</a>
+  <a href="https://github.com/Aelion-Solutions/aelion-aero-modules">Modules</a>
+  <span>Not affiliated with Mojang or Microsoft.</span>
+</footer>
+</body>
+</html>

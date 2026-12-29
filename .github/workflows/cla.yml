@@ -56,7 +56,7 @@ jobs:
           PERSONAL_ACCESS_TOKEN: ${{ steps.app-token.outputs.token }}
         with:
           path-to-signatures: signatures/cla.json
-          path-to-document: https://github.com/Aelion-Solutions/aelion-cloud-plugins/blob/main/CLA.md
+          path-to-document: https://github.com/Aelion-Solutions/aelion-aero-modules/blob/main/CLA.md
           branch: cla-signatures
           remote-organization-name: Aelion-Solutions
           remote-repository-name: .github
