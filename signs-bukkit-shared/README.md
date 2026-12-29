@@ -78,7 +78,7 @@ Command root: `/aesign` (aliases: `/signs`, `/asign`). All commands require `ael
 
 | Placeholder | Value |
 | --- | --- |
-| `%name%` | Assigned server display name (falls back to group name) |
+| `%name%` | Assigned server display name (falls back to group name). If a generated name or a name with a number at the end is too long for the line, its middle is left out, for example `bedwars-mjq8x0ab-1` becomes `bedwars..0ab-1` |
 | `%group%` | Target server group name |
 | `%online%` | Current online player count |
 | `%max%` | Maximum player slots |
