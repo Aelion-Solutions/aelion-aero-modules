@@ -11,6 +11,12 @@ dependencies {
     compileOnly("org.spigotmc:spigot-api:1.8.8-R0.1-SNAPSHOT")
     api(project(":plugins-common"))
     compileOnly("com.aelion.aero:aero-api:${property("aeroApiVersion")}")
+    // Without aero-api of the same version: as a plugin, Signs must keep running on older Aero.
+    listOf("aero-module-api", "aero-module-api-bukkit").forEach { name ->
+        val moduleApi = "com.aelion.aero:$name:${property("aeroModuleApiVersion")}"
+        compileOnlyApi(moduleApi) { isTransitive = false }
+        testImplementation(moduleApi) { isTransitive = false }
+    }
 
     testImplementation("org.spigotmc:spigot-api:1.8.8-R0.1-SNAPSHOT")
     testImplementation("com.aelion.aero:aero-api:${property("aeroApiVersion")}")

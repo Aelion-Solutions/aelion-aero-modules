@@ -8,6 +8,22 @@ Join and status wall signs for [Aelion Cloud](https://github.com/Aelion-Solution
 - **Event-Driven Aero Sync:** `AeroEventBridge` dynamically subscribes to Aero v0.6.69+ `AeroFleetUpdateEvent` and `AeroDrainEvent` on the primary thread so wall signs reassign and repaint immediately when server counts, MOTDs, custom states, or drain status change. `fleet-poll-ms` (default `15000`) runs only as a slow fallback while at least one sign exists.
 - **Diff-Cached Rendering:** `SignRenderer` caches rendered lines and behind-block materials per sign, skipping redundant `Block#getState()`, `Sign#update(true)`, and behind-block writes whenever output is unchanged.
 
+## Plugin or Module
+
+The same JAR runs in two ways. Commands, permissions and signs are the same in both.
+
+| | Plugin | Aero module |
+| --- | --- | --- |
+| JAR | `plugins/` | `plugins/AelionAero/modules/` |
+| `config.yml`, `signs.yml` | `plugins/AelionSigns/` | `plugins/AelionAero/modules/signs/` |
+| Needs | Aero | Aero 0.7.20 or newer |
+
+- On the first start as a module, Aero copies `plugins/AelionSigns/` into the module's folder and leaves the original alone. Templates that contain the old folder keep working. Later changes are only made in the module's folder, so copy `signs.yml` back before you return to the plugin.
+- While the `AelionSigns` plugin is still installed, Aero skips the module, so both never run at once.
+- `/aes modules reload signs` reads the files again, as `/signs reload` does. It can also start Signs after `enabled: false` was removed.
+- If `config.yml` is not valid YAML, the plugin uses the defaults, but Aero does not load the module and reports it as failed.
+- As a module, answers to commands from RCON or command blocks appear in the server console.
+
 ## Version Bands
 
 | Module | Minecraft Range | Runtime |

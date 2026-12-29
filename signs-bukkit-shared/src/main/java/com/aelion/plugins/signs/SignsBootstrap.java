@@ -1,9 +1,10 @@
 package com.aelion.plugins.signs;
 
 import com.aelion.aero.api.AeroFleetService;
-import com.aelion.plugins.common.PluginsVersion;
 import com.aelion.plugins.signs.command.SignsCommand;
 import com.aelion.plugins.signs.config.SignsConfig;
+import com.aelion.plugins.signs.host.PluginHost;
+import com.aelion.plugins.signs.host.SignsHost;
 import com.aelion.plugins.signs.listener.AeroEventBridge;
 import com.aelion.plugins.signs.listener.SignInteractListener;
 import com.aelion.plugins.signs.platform.SignsPlatform;
@@ -11,8 +12,7 @@ import com.aelion.plugins.signs.runtime.SignWallService;
 import com.aelion.plugins.signs.runtime.SignsTaskScheduler;
 import com.aelion.plugins.signs.store.SignStore;
 import com.aelion.plugins.signs.wizard.SignWallWizard;
-import org.bukkit.command.PluginCommand;
-import org.bukkit.plugin.RegisteredServiceProvider;
+import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /**
@@ -20,72 +20,84 @@ import org.bukkit.plugin.java.JavaPlugin;
  */
 public final class SignsBootstrap {
 
-    private final JavaPlugin plugin;
+    private final SignsHost host;
     private final SignsPlatform platform;
     private SignStore store;
     private SignWallService wall;
     private SignWallWizard wizard;
     private AeroEventBridge aeroEvents;
+    private SignInteractListener interact;
     private AeroFleetService fleet;
+    private boolean running;
 
     public SignsBootstrap(JavaPlugin plugin, SignsPlatform platform) {
-        this.plugin = plugin;
+        this(new PluginHost(plugin), platform);
+    }
+
+    public SignsBootstrap(SignsHost host, SignsPlatform platform) {
+        this.host = host;
         this.platform = platform;
     }
 
+    /** Whether {@link #enable()} got to the end, even if a reload has switched Signs off since. */
+    public boolean isRunning() {
+        return running;
+    }
+
     public void enable() {
-        plugin.saveDefaultConfig();
-        store = new SignStore(plugin);
+        SignsConfig config = SignsConfig.from(host.loadConfig());
+        store = new SignStore(host.dataFolder(), host.logger());
         store.load();
-        SignsTaskScheduler scheduler = new SignsTaskScheduler.BukkitSchedulerAdapter(plugin);
-        wall = new SignWallService(plugin.getLogger(), store, platform, scheduler);
+        SignsTaskScheduler scheduler = host.scheduler();
+        wall = new SignWallService(host.logger(), store, platform, scheduler);
         wizard = new SignWallWizard(store, wall, platform, scheduler);
 
-        fleet = resolveFleet();
+        fleet = host.fleet();
         if (fleet == null) {
-            plugin.getLogger().severe("AelionAero fleet bridge not found. Install/enable Aelion Aero on this server.");
-            plugin.getServer().getPluginManager().disablePlugin(plugin);
+            host.logger().severe("AelionAero fleet bridge not found. Install/enable Aelion Aero on this server.");
+            host.giveUp();
             return;
         }
         if (!fleet.isConfigured()) {
-            plugin.getLogger().warning("Aero panel is not configured yet; signs will show searching until it is.");
+            host.logger().warning("Aero panel is not configured yet; signs will show searching until it is.");
         }
 
-        SignsConfig config = SignsConfig.from(plugin.getConfig());
         if (!config.enabled()) {
-            plugin.getLogger().info("Aelion Signs is disabled in config.yml");
-            plugin.getServer().getPluginManager().disablePlugin(plugin);
+            host.logger().info("Aelion Signs is disabled in config.yml");
+            host.giveUp();
             return;
         }
 
-        aeroEvents = new AeroEventBridge(wall, plugin.getLogger());
-        aeroEvents.register(plugin);
+        aeroEvents = new AeroEventBridge(wall, host.logger());
+        aeroEvents.register(host.plugin());
 
         wall.start(config, fleet, aeroEvents.isFleetEventRegistered());
-        SignInteractListener interact = new SignInteractListener(store, wall, platform, wizard);
-        plugin.getServer().getPluginManager().registerEvents(interact, plugin);
-        interact.registerOpenSignGuard(plugin);
+        interact = new SignInteractListener(store, wall, platform, wizard);
+        host.registerListener(interact);
+        interact.registerOpenSignGuard(host.plugin());
 
         SignsCommand command = new SignsCommand(store, wall, platform, wizard, new Runnable() {
             @Override
             public void run() {
-                reloadAll();
+                reload();
             }
         });
-        PluginCommand pluginCommand = plugin.getCommand("aesign");
-        if (pluginCommand != null) {
-            pluginCommand.setExecutor(command);
-            pluginCommand.setTabCompleter(command);
-        }
+        host.registerCommand(command);
+        running = true;
 
         if (store.isEmpty()) {
-            plugin.getLogger().info("Aelion Signs enabled in zero-sign inert mode (v" + PluginsVersion.VERSION + ")");
+            host.logger().info("Aelion Signs enabled in zero-sign inert mode (v" + host.version() + ")");
         } else {
-            plugin.getLogger().info("Aelion Signs enabled with " + store.size() + " signs (v" + PluginsVersion.VERSION + ")");
+            host.logger().info("Aelion Signs enabled with " + store.size() + " signs (v" + host.version() + ")");
         }
     }
 
     public void disable() {
+        running = false;
+        if (interact != null) {
+            HandlerList.unregisterAll(interact);
+            interact = null;
+        }
         if (aeroEvents != null) {
             aeroEvents.unregister();
             aeroEvents = null;
@@ -100,19 +112,18 @@ public final class SignsBootstrap {
             // Never create or overwrite an empty signs.yml on zero-sign game servers.
             store.saveIfDirty();
         }
-        plugin.getLogger().info("Aelion Signs disabled");
+        host.logger().info("Aelion Signs disabled");
     }
 
-    private void reloadAll() {
-        plugin.reloadConfig();
+    public void reload() {
+        SignsConfig config = SignsConfig.from(host.loadConfig());
         store.load();
-        SignsConfig config = SignsConfig.from(plugin.getConfig());
         if (wizard != null) {
             wizard.shutdown();
         }
         wall.shutdown();
         if (!config.enabled()) {
-            plugin.getLogger().info("Aelion Signs is disabled in config.yml; tasks stopped.");
+            host.logger().info("Aelion Signs is disabled in config.yml; tasks stopped.");
             return;
         }
         boolean bukkitFleetEvents = aeroEvents != null && aeroEvents.isFleetEventRegistered();
@@ -120,11 +131,5 @@ public final class SignsBootstrap {
         if (!store.isEmpty()) {
             wall.reassignAndRender();
         }
-    }
-
-    private AeroFleetService resolveFleet() {
-        RegisteredServiceProvider<AeroFleetService> rsp =
-                plugin.getServer().getServicesManager().getRegistration(AeroFleetService.class);
-        return rsp == null ? null : rsp.getProvider();
     }
 }

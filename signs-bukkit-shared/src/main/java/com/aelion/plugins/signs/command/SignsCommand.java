@@ -24,6 +24,9 @@ import org.bukkit.entity.Player;
 
 public final class SignsCommand implements CommandExecutor, TabCompleter {
 
+    public static final String NAME = "aesign";
+    public static final String PERMISSION = "aelion.signs.admin";
+
     private static final List<String> ROOT_SUBCOMMANDS = Arrays.asList(
             "create", "wizard", "layout", "layouts", "remove", "removeall", "cleanup", "verify", "reload", "debug"
     );
@@ -54,14 +57,20 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!sender.hasPermission("aelion.signs.admin")) {
-            platform.sendMessage(sender, "&cMissing permission aelion.signs.admin");
+        if (!sender.hasPermission(PERMISSION)) {
+            platform.sendMessage(sender, "&cMissing permission " + PERMISSION);
             return true;
         }
+        run(sender, label, args);
+        return true;
+    }
+
+    /** Run the command for a sender whose permission has been checked. */
+    public void run(CommandSender sender, String label, String[] args) {
         if (args.length == 0) {
             platform.sendMessage(sender,
                     "&e/" + escape(label) + " create <group> [filter] [layout=<name>] &7| wizard <group> [layout] | layout <name> | layouts | remove | removeall | cleanup [world] | verify [--prune] | reload | debug [group]");
-            return true;
+            return;
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
         if ("create".equals(sub)) {
@@ -94,7 +103,6 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
         } else {
             platform.sendMessage(sender, "&cUnknown subcommand. Use create|wizard|layout|layouts|remove|removeall|cleanup|verify|reload|debug");
         }
-        return true;
     }
 
     private void create(CommandSender sender, String[] args) {
@@ -382,9 +390,14 @@ public final class SignsCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (!sender.hasPermission("aelion.signs.admin")) {
+        if (!sender.hasPermission(PERMISSION)) {
             return new ArrayList<String>();
         }
+        return complete(args);
+    }
+
+    /** Suggestions for a sender whose permission has been checked. */
+    public List<String> complete(String[] args) {
         if (args.length == 1) {
             return filterPrefix(ROOT_SUBCOMMANDS, args[0]);
         }

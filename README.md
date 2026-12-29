@@ -14,6 +14,8 @@ First-party Minecraft plugins that extend [Aelion Cloud](https://github.com/Aeli
 
 Interactive join and status sign walls driven directly by **Aelion Aero** (`AeroFleetService`). AelionSigns holds **zero Panel tokens** and performs **zero duplicate Panel polling**.
 
+Each JAR works as a plugin and as an [Aero module](https://github.com/Aelion-Solutions/aelion-aero#aero-modules). On servers with a module list and Aero 0.7.20 or newer, Aelion Cloud lets Aero load it; everywhere else it goes into `plugins/` as before. See [Plugin or Module](signs-bukkit-shared/README.md#plugin-or-module).
+
 ### Key Capabilities (`v0.3.46+`)
 
 - **Paper 26.4.1 & Full Legacy Band Coverage:** Ships dedicated JARs from Spigot/Paper 1.8 through Paper 26.x (Java 25).

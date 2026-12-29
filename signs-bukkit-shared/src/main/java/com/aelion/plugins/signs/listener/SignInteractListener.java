@@ -31,7 +31,7 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.plugin.EventExecutor;
-import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.plugin.Plugin;
 
 public final class SignInteractListener implements Listener {
 
@@ -215,7 +215,7 @@ public final class SignInteractListener implements Listener {
      * 1.20+ opens the vanilla editor on right-click; cancel that for managed signs
      * (and for admins currently in the wall setup wizard) so clicks work cleanly.
      */
-    public void registerOpenSignGuard(JavaPlugin plugin) {
+    public void registerOpenSignGuard(Plugin plugin) {
         final Class<? extends Event> type = findOpenSignEvent();
         if (type == null) {
             return;
