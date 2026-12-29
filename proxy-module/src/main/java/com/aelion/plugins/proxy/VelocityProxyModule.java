@@ -4,6 +4,7 @@ import com.aelion.aero.module.AeroModule;
 import com.aelion.aero.module.velocity.VelocityModuleContext;
 import com.velocitypowered.api.event.ResultedEvent.ComponentResult;
 import com.velocitypowered.api.event.connection.LoginEvent;
+import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent.ServerResult;
@@ -13,6 +14,8 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.proxy.server.ServerPing;
 import java.io.IOException;
+import java.util.Collection;
+import java.util.Optional;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -23,22 +26,25 @@ public final class VelocityProxyModule implements AeroModule<VelocityModuleConte
     private static final short NORMAL = 0;
     /** Before party moves, which would otherwise try to bring everyone along. */
     private static final short EARLY = 16383;
-    /** After plugins that pick another server. */
+    /** After plugins that pick another server, and after Aero, which registered first. */
     private static final short LAST = -32768;
     /** Understands both colour codes and {@code §x§R§R§G§G§B§B}. */
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.builder()
             .hexColors().useUnusualXRepeatedCharacterHexFormat().build();
 
+    private ProxyServer proxy;
     private ProxyFeatures features;
 
     @Override
     public void enable(VelocityModuleContext context) throws IOException {
-        features = new ProxyFeatures(context, new VelocityPlatform(context.proxy()));
+        proxy = context.proxy();
+        features = new ProxyFeatures(context, new VelocityPlatform(proxy));
         features.enable();
         context.subscribe(ProxyPingEvent.class, NORMAL, this::onPing);
         context.subscribe(LoginEvent.class, NORMAL, this::onLogin);
-        context.subscribe(ServerPreConnectEvent.class, EARLY, this::onConnect);
-        context.subscribe(ServerPreConnectEvent.class, LAST, this::onConnect);
+        context.subscribe(PostLoginEvent.class, NORMAL, this::onPostLogin);
+        context.subscribe(ServerPreConnectEvent.class, EARLY, event -> onConnect(event, false));
+        context.subscribe(ServerPreConnectEvent.class, LAST, event -> onConnect(event, true));
         context.subscribe(ServerPostConnectEvent.class, NORMAL, event ->
                 features.showTabList(event.getPlayer().getUniqueId(), event.getPlayer().getUsername()));
     }
@@ -78,25 +84,40 @@ public final class VelocityProxyModule implements AeroModule<VelocityModuleConte
         }
     }
 
-    private void onConnect(ServerPreConnectEvent event) {
+    /** The network may have closed since {@link #onLogin}, when the player was not online yet. */
+    private void onPostLogin(PostLoginEvent event) {
+        Player player = event.getPlayer();
+        String refusal = features.refuseNetwork(player.getUniqueId(), player.getUsername(), player::hasPermission);
+        if (refusal != null) {
+            player.disconnect(LEGACY.deserialize(refusal));
+        }
+    }
+
+    private void onConnect(ServerPreConnectEvent event, boolean last) {
         RegisteredServer target = event.getResult().getServer().orElse(null);
-        if (target == null) {
+        Player player = event.getPlayer();
+        // Without a server the player just logged in or theirs went down. Others may still pick a new one.
+        boolean canStay = player.getCurrentServer().isPresent();
+        if (target == null || !canStay && !last) {
             return;
         }
-        Player player = event.getPlayer();
         String refusal = features.refuseServer(player.getUniqueId(), player.getUsername(), player::hasPermission,
                 target.getServerInfo().getName());
         if (refusal == null) {
             return;
         }
-        event.setResult(ServerResult.denied());
         Component text = LEGACY.deserialize(refusal);
-        if (player.getCurrentServer().isPresent()) {
+        if (canStay) {
             player.sendMessage(text);
         } else {
-            // Nowhere to stay: just logged in, or the player's server went down.
+            RegisteredServer lobby = Optional.ofNullable(features.openLobby()).flatMap(proxy::getServer).orElse(null);
+            if (lobby != null) {
+                event.setResult(ServerResult.allowed(lobby));
+                return;
+            }
             player.disconnect(text);
         }
+        event.setResult(ServerResult.denied());
     }
 
     private record VelocityPlatform(ProxyServer proxy) implements ProxyFeatures.Platform {
@@ -115,6 +136,11 @@ public final class VelocityProxyModule implements AeroModule<VelocityModuleConte
         @Override
         public int ownPlayerLimit() {
             return proxy.getConfiguration().getShowMaxPlayers();
+        }
+
+        @Override
+        public Collection<String> servers() {
+            return proxy.getAllServers().stream().map(server -> server.getServerInfo().getName()).toList();
         }
     }
 }

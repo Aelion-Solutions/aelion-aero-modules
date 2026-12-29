@@ -3,6 +3,8 @@ package com.aelion.plugins.proxy;
 import com.aelion.aero.api.AeroFleetService;
 import com.aelion.aero.api.FleetGroupSnapshot;
 import com.aelion.aero.api.FleetServerSnapshot;
+import com.aelion.aero.api.FleetSnapshot;
+import com.aelion.aero.api.ServerRole;
 import com.aelion.aero.module.ModuleCommand;
 import com.aelion.aero.module.ModuleConfig;
 import com.aelion.aero.module.ModuleLogger;
@@ -25,6 +27,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** A proxy with one group {@code Sky Wars} and one server without a group. */
@@ -72,6 +75,8 @@ final class FakeProxy implements ProxyFeatures.Platform {
     final Sender console = new Sender("CONSOLE");
     final ProxyFeatures features;
     private final Path folder;
+    final List<String> registered = new ArrayList<>(List.of("lobby", "sky1"));
+    private Consumer<FleetSnapshot> onFleet;
     private Runnable refresh;
     private ModuleCommand command;
 
@@ -139,6 +144,25 @@ final class FakeProxy implements ProxyFeatures.Platform {
         return 500;
     }
 
+    @Override
+    public Collection<String> servers() {
+        return registered;
+    }
+
+    /** The panel answers. */
+    void updateFleet() {
+        onFleet.accept(snapshot());
+    }
+
+    private FleetSnapshot snapshot() {
+        return new FleetSnapshot(servers, List.of(), servers.isEmpty() ? 0 : 1);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Consumer<FleetSnapshot> listener(Object listener) {
+        return (Consumer<FleetSnapshot>) listener;
+    }
+
     /** Implements only the methods given here; every other call fails the test. */
     private static <T> T fake(Class<T> type, Map<String, Function<Object[], Object>> methods) {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, (self, method, args) -> {
@@ -153,6 +177,12 @@ final class FakeProxy implements ProxyFeatures.Platform {
     private ProxyModuleContext context() {
         AeroFleetService fleet = fake(AeroFleetService.class, Map.of(
                 "listServers", args -> servers,
+                "snapshot", args -> snapshot(),
+                "serverRole", args -> args[0].toString().startsWith("lobby") ? ServerRole.LOBBY : ServerRole.BACKEND,
+                "addFleetListener", args -> {
+                    onFleet = listener(args[0]);
+                    return null;
+                },
                 "listGroups", args -> List.of(new FleetGroupSnapshot(
                         "g1", "Sky Wars", "ACTIVE", 0, 0, 1, "online", List.of()))));
         ModuleConfig config = fake(ModuleConfig.class, Map.of(

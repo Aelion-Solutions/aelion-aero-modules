@@ -107,6 +107,44 @@ class ProxyModuleTest {
     }
 
     @Test
+    void closedGroupIncludesServersRegisteredUnderAnotherName() throws Exception {
+        Sender alex = proxy.join("Alex");
+        proxy.run(proxy.console, "on Sky Wars");
+        proxy.addServer("Sky Wars-1.a", "Sky Wars-1.a", "g1", "Sky Wars");
+        assertEquals("group-closed", proxy.connect(alex, "sky_wars-1_a"));
+    }
+
+    @Test
+    void closedGroupStaysClosedAfterRestartWithoutPanel() throws Exception {
+        proxy.run(proxy.console, "on Sky Wars");
+        proxy.addServer("Sky Wars-2", "Sky Wars-2", "g1", "Sky Wars");
+        proxy.updateFleet();
+        restart();
+        proxy.servers.clear();
+        proxy.updateFleet();
+
+        Sender alex = proxy.join("Alex");
+        assertEquals("group-closed", proxy.connect(alex, "sky1"));
+        assertEquals("group-closed", proxy.connect(alex, "sky_wars-2"));
+        assertNull(proxy.connect(alex, "lobby"));
+        proxy.run(proxy.console, "off Sky Wars");
+        assertNull(proxy.connect(alex, "sky1"));
+    }
+
+    @Test
+    void playersWithoutServerGoToAnOpenLobby() throws Exception {
+        assertEquals("lobby", proxy.features.openLobby());
+        proxy.servers.clear();
+        proxy.addServer("Lobby", "lobby", "g1", "Sky Wars");
+        proxy.run(proxy.console, "on Sky Wars");
+        assertNull(proxy.features.openLobby());
+        proxy.addServer("Lobby 2", "lobby_2", "g2", "Lobby");
+        assertNull(proxy.features.openLobby());
+        proxy.registered.add("lobby_2");
+        assertEquals("lobby_2", proxy.features.openLobby());
+    }
+
+    @Test
     void groupThatIsGoneCanStillBeOpened() throws Exception {
         Files.write(folder.resolve("maintenance.txt"), List.of("network open", "group old Old Games"));
         restart();
@@ -128,6 +166,18 @@ class ProxyModuleTest {
         sam.name = "Samantha";
         assertNull(proxy.login(sam));
         assertEquals(List.of("Samantha"), proxy.complete("remove", ""));
+    }
+
+    @Test
+    void newOwnerOfAListedNameCanBeAdded() throws Exception {
+        Sender first = proxy.join("Sam");
+        proxy.run(proxy.console, "add Sam");
+        proxy.players.remove(first.id);
+        Sender second = proxy.join("Sam");
+        assertEquals("added", proxy.run(proxy.console, "add Sam"));
+        proxy.run(proxy.console, "on");
+        assertNull(proxy.login(second));
+        assertNull(proxy.login(first));
     }
 
     @Test
@@ -226,6 +276,11 @@ class ProxyModuleTest {
         assertEquals("", alex.header);
         proxy.features.showTabList(alex.id, alex.name);
         assertEquals("", alex.header);
+
+        // From now on it belongs to someone else.
+        alex.header = "other plugin";
+        proxy.features.reload();
+        assertEquals("other plugin", alex.header);
     }
 
     @Test

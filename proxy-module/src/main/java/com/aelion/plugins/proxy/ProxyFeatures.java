@@ -1,12 +1,16 @@
 package com.aelion.plugins.proxy;
 
 import com.aelion.aero.api.FleetServerSnapshot;
+import com.aelion.aero.api.FleetSnapshot;
+import com.aelion.aero.api.ServerRole;
 import com.aelion.aero.module.ModulePlayer;
 import com.aelion.aero.module.ModuleTask;
 import com.aelion.aero.module.ProxyModuleContext;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -31,6 +35,9 @@ final class ProxyFeatures {
 
         /** @return player limit from the proxy's own settings */
         int ownPlayerLimit();
+
+        /** @return names of all servers registered on the proxy */
+        Collection<String> servers();
     }
 
     /**
@@ -55,7 +62,10 @@ final class ProxyFeatures {
 
     void enable() throws IOException {
         maintenance.load();
-        context.registerCommand(new MaintenanceCommand(context, maintenance, this::disconnectOthers).command());
+        context.registerCommand(new MaintenanceCommand(
+                context, maintenance, this::disconnectOthers, () -> rememberServers(context.fleet().snapshot()))
+                .command());
+        context.fleet().addFleetListener(this::rememberServers);
         startTabList();
         if (maintenance.network()) {
             context.logger().info("The network is in maintenance");
@@ -68,8 +78,10 @@ final class ProxyFeatures {
         disconnectOthers();
     }
 
-    void disable() {
-        clearTabList();
+    synchronized void disable() {
+        if (tabListTask != null) {
+            clearTabList();
+        }
     }
 
     ServerList serverList(int online, int ownMax) {
@@ -82,8 +94,9 @@ final class ProxyFeatures {
 
     /** @return why the player may not join the proxy, or {@code null} if they may */
     String refuseLogin(UUID id, String name, Predicate<String> hasPermission) {
-        if (maintenance.network() && !mayPass(id, name, hasPermission)) {
-            return kickText();
+        String closed = refuseNetwork(id, name, hasPermission);
+        if (closed != null) {
+            return closed;
         }
         int limit = limitOr(0);
         if (limit > 0) {
@@ -95,17 +108,57 @@ final class ProxyFeatures {
         return null;
     }
 
+    /** @return why the player may not be on the network at all, or {@code null} if they may */
+    String refuseNetwork(UUID id, String name, Predicate<String> hasPermission) {
+        return maintenance.network() && !mayPass(id, name, hasPermission) ? kickText() : null;
+    }
+
     /** @return why the player may not go to the server, or {@code null} if they may */
     String refuseServer(UUID id, String name, Predicate<String> hasPermission, String server) {
         Map<String, String> closed = maintenance.groups();
         if (closed.isEmpty()) {
             return null;
         }
-        FleetServerSnapshot target = findServer(server);
-        if (target == null || !closed.containsKey(target.groupId()) || mayPass(id, name, hasPermission)) {
+        String group = groupOf(server);
+        if (group == null || !closed.containsKey(group) || mayPass(id, name, hasPermission)) {
             return null;
         }
-        return text("messages.group-closed", "group", closed.get(target.groupId()));
+        return text("messages.group-closed", "group", closed.get(group));
+    }
+
+    /** @return id of the server's group, also before the panel has answered for the first time */
+    private String groupOf(String server) {
+        FleetServerSnapshot known = findServer(server);
+        return known == null ? maintenance.rememberedGroup(registryName(server)) : known.groupId();
+    }
+
+    /** @return lobby in an open group for a player who has no server to stay on, or {@code null} */
+    String openLobby() {
+        Map<String, String> closed = maintenance.groups();
+        String best = null;
+        int fewest = Integer.MAX_VALUE;
+        for (String name : platform.servers()) {
+            FleetServerSnapshot server = findServer(name);
+            if (server != null && server.joinable() && !closed.containsKey(server.groupId())
+                    && context.fleet().serverRole(name) == ServerRole.LOBBY && server.currentPlayers() < fewest) {
+                best = name;
+                fewest = server.currentPlayers();
+            }
+        }
+        return best;
+    }
+
+    private void rememberServers(FleetSnapshot fleet) {
+        if (fleet.fetchedAtMillis() == 0) {
+            return;
+        }
+        Map<String, String> groups = new LinkedHashMap<>();
+        for (FleetServerSnapshot server : fleet.servers()) {
+            if (server.groupId() != null) {
+                groups.put(registryName(server.proxyName()), server.groupId());
+            }
+        }
+        maintenance.rememberServers(groups);
     }
 
     private boolean mayPass(UUID id, String name, Predicate<String> hasPermission) {
@@ -139,12 +192,15 @@ final class ProxyFeatures {
     }
 
     private synchronized void startTabList() {
-        if (tabListTask != null) {
+        boolean wasShown = tabListTask != null;
+        if (wasShown) {
             tabListTask.cancel();
             tabListTask = null;
         }
         if (!tabListEnabled()) {
-            clearTabList();
+            if (wasShown) {
+                clearTabList();
+            }
             return;
         }
         Duration period = Duration.ofSeconds(Math.max(1, context.config().integer("tab-list.refresh-seconds", 5)));
@@ -188,17 +244,21 @@ final class ProxyFeatures {
     }
 
     private FleetServerSnapshot findServer(String proxyName) {
-        String wanted = plainName(proxyName);
+        String wanted = registryName(proxyName);
         for (FleetServerSnapshot server : context.fleet().listServers()) {
-            if (wanted.equals(plainName(server.proxyName()))) {
+            if (wanted.equals(registryName(server.proxyName()))) {
                 return server;
             }
         }
         return null;
     }
 
-    /** Name as Aero registers it on the proxy. */
-    private static String plainName(String name) {
-        return name == null ? "" : name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]", "");
+    /**
+     * Name under which the panel registers a server on the proxy, {@code sky_wars-1} for
+     * {@code Sky Wars-1}. Custom names from the panel's proxy settings are not known here.
+     */
+    private static String registryName(String name) {
+        return name == null ? "" : name.strip().toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9_-]+", "_").replaceAll("^_+|_+$", "");
     }
 }

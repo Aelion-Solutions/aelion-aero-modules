@@ -34,6 +34,8 @@ final class Maintenance {
     private boolean network;
     /** Names by group id. */
     private Map<String, String> groups = new LinkedHashMap<>();
+    /** Group ids by server name for the closed groups, for the time before the panel answers. */
+    private Map<String, String> servers = new LinkedHashMap<>();
     private List<Allowed> allowed = new ArrayList<>();
 
     Maintenance(Path file, Consumer<String> warn) {
@@ -44,6 +46,7 @@ final class Maintenance {
     synchronized void load() throws IOException {
         boolean readNetwork = false;
         Map<String, String> readGroups = new LinkedHashMap<>();
+        Map<String, String> readServers = new LinkedHashMap<>();
         List<Allowed> readAllowed = new ArrayList<>();
         List<String> lines = Files.exists(file) ? Files.readAllLines(file, StandardCharsets.UTF_8) : List.of();
         for (String line : lines) {
@@ -55,6 +58,8 @@ final class Maintenance {
                 readNetwork = words[1].equals("closed");
             } else if (words[0].equals("group") && words.length > 1) {
                 readGroups.put(words[1], words.length > 2 ? words[2] : words[1]);
+            } else if (words[0].equals("server") && words.length == 3) {
+                readServers.put(words[1], words[2]);
             } else if (words[0].equals("player") && words.length > 1) {
                 readAllowed.add(words.length > 2 ? new Allowed(uuid(words[2]), words[1]) : new Allowed(null, words[1]));
             } else {
@@ -63,6 +68,7 @@ final class Maintenance {
         }
         network = readNetwork;
         groups = readGroups;
+        servers = readServers;
         allowed = readAllowed;
     }
 
@@ -80,6 +86,7 @@ final class Maintenance {
         lines.add(HEADER);
         lines.add("network " + (network ? "closed" : "open"));
         groups.forEach((id, name) -> lines.add("group " + id + " " + name));
+        servers.forEach((name, group) -> lines.add("server " + name + " " + group));
         allowed.forEach(player -> lines.add("player " + player.name + (player.id == null ? "" : " " + player.id)));
         Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
         Files.write(temporary, lines, StandardCharsets.UTF_8);
@@ -124,8 +131,29 @@ final class Maintenance {
         if (groups.remove(id) == null) {
             return false;
         }
+        servers.values().removeIf(id::equals);
         save();
         return true;
+    }
+
+    /** Remember which servers belong to the closed groups. */
+    synchronized void rememberServers(Map<String, String> groupIds) {
+        Map<String, String> closed = new LinkedHashMap<>(groupIds);
+        closed.values().removeIf(id -> !groups.containsKey(id));
+        if (closed.equals(servers)) {
+            return;
+        }
+        servers = closed;
+        try {
+            save();
+        } catch (IOException e) {
+            warn.accept("Could not write " + file.getFileName() + ": " + e);
+        }
+    }
+
+    /** @return id of the server's group as last remembered, or {@code null} */
+    synchronized String rememberedGroup(String server) {
+        return servers.get(server);
     }
 
     synchronized List<String> allowedNames() {
@@ -138,7 +166,8 @@ final class Maintenance {
      */
     synchronized boolean allow(UUID id, String name) throws IOException {
         for (Allowed player : allowed) {
-            if (player.name.equalsIgnoreCase(name) || id != null && id.equals(player.id)) {
+            // With both ids known, the name says nothing: the listed player may have been renamed.
+            if (id != null && player.id != null ? id.equals(player.id) : player.name.equalsIgnoreCase(name)) {
                 return false;
             }
         }

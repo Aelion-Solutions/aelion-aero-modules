@@ -20,11 +20,14 @@ final class MaintenanceCommand {
     private final ProxyModuleContext context;
     private final Maintenance maintenance;
     private final Runnable disconnectOthers;
+    private final Runnable rememberServers;
 
-    MaintenanceCommand(ProxyModuleContext context, Maintenance maintenance, Runnable disconnectOthers) {
+    MaintenanceCommand(ProxyModuleContext context, Maintenance maintenance,
+            Runnable disconnectOthers, Runnable rememberServers) {
         this.context = context;
         this.maintenance = maintenance;
         this.disconnectOthers = disconnectOthers;
+        this.rememberServers = rememberServers;
     }
 
     ModuleCommand command() {
@@ -89,6 +92,7 @@ final class MaintenanceCommand {
         String name = group[1];
         change(sender, () -> close ? maintenance.closeGroup(id, name) : maintenance.openGroup(id),
                 close ? "group-on" : "group-off", "group", name);
+        rememberServers.run();
     }
 
     private String[] closedGroup(String wanted) {
