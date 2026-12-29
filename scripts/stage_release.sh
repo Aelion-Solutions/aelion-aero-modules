@@ -10,6 +10,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 
 cp compat/signs-compat.yml "$OUT/"
+cp "modules/luckperms/build/libs/aelion-luckperms-${VERSION}.jar" "$OUT/"
 cp "modules/party/build/libs/aelion-party-${VERSION}.jar" "$OUT/"
 cp "modules/proxy/build/libs/aelion-proxy-${VERSION}.jar" "$OUT/"
 for band in bukkit-1_8 bukkit-1_13 paper-1_17 paper-1_21 paper-26; do
