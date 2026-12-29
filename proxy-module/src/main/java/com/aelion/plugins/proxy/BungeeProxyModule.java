@@ -3,15 +3,12 @@ package com.aelion.plugins.proxy;
 import com.aelion.aero.module.AeroModule;
 import com.aelion.aero.module.bungee.BungeeModuleContext;
 import java.io.IOException;
-import java.util.Collection;
-import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 import net.md_5.bungee.api.ProxyServer;
 import net.md_5.bungee.api.ServerPing;
 import net.md_5.bungee.api.chat.TextComponent;
 import net.md_5.bungee.api.config.ListenerInfo;
-import net.md_5.bungee.api.config.ServerInfo;
 import net.md_5.bungee.api.connection.ProxiedPlayer;
 import net.md_5.bungee.api.event.PostLoginEvent;
 import net.md_5.bungee.api.event.ProxyPingEvent;
@@ -30,7 +27,7 @@ public final class BungeeProxyModule implements AeroModule<BungeeModuleContext> 
     public void enable(BungeeModuleContext context) throws IOException {
         features = new ProxyFeatures(context, new BungeePlatform(context.proxy()));
         features.enable();
-        context.registerListener(new Events(features, context.proxy()));
+        context.registerListener(new Events(features));
     }
 
     @Override
@@ -54,11 +51,9 @@ public final class BungeeProxyModule implements AeroModule<BungeeModuleContext> 
         private static final byte LAST = EventPriority.HIGHEST + 1;
 
         private final ProxyFeatures features;
-        private final ProxyServer proxy;
 
-        private Events(ProxyFeatures features, ProxyServer proxy) {
+        private Events(ProxyFeatures features) {
             this.features = features;
-            this.proxy = proxy;
         }
 
         @EventHandler
@@ -119,12 +114,6 @@ public final class BungeeProxyModule implements AeroModule<BungeeModuleContext> 
             if (canStay) {
                 player.sendMessage(component(refusal));
             } else {
-                String lobby = features.openLobby();
-                ServerInfo open = lobby == null ? null : proxy.getServerInfo(lobby);
-                if (open != null) {
-                    event.setTarget(open);
-                    return;
-                }
                 // First, because BungeeCord does not accept a cancelled event without a server.
                 player.disconnect(component(refusal));
             }
@@ -159,11 +148,6 @@ public final class BungeeProxyModule implements AeroModule<BungeeModuleContext> 
         @Override
         public int ownPlayerLimit() {
             return proxy.getConfig().getListeners().stream().mapToInt(ListenerInfo::getMaxPlayers).max().orElse(0);
-        }
-
-        @Override
-        public Collection<String> servers() {
-            return List.copyOf(proxy.getServers().keySet());
         }
     }
 }

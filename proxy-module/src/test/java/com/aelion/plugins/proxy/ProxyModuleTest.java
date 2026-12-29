@@ -132,19 +132,6 @@ class ProxyModuleTest {
     }
 
     @Test
-    void playersWithoutServerGoToAnOpenLobby() throws Exception {
-        assertEquals("lobby", proxy.features.openLobby());
-        proxy.servers.clear();
-        proxy.addServer("Lobby", "lobby", "g1", "Sky Wars");
-        proxy.run(proxy.console, "on Sky Wars");
-        assertNull(proxy.features.openLobby());
-        proxy.addServer("Lobby 2", "lobby_2", "g2", "Lobby");
-        assertNull(proxy.features.openLobby());
-        proxy.registered.add("lobby_2");
-        assertEquals("lobby_2", proxy.features.openLobby());
-    }
-
-    @Test
     void groupThatIsGoneCanStillBeOpened() throws Exception {
         Files.write(folder.resolve("maintenance.txt"), List.of("network open", "group old Old Games"));
         restart();

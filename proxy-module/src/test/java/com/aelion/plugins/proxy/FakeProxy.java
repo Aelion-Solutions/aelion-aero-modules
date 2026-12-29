@@ -4,7 +4,6 @@ import com.aelion.aero.api.AeroFleetService;
 import com.aelion.aero.api.FleetGroupSnapshot;
 import com.aelion.aero.api.FleetServerSnapshot;
 import com.aelion.aero.api.FleetSnapshot;
-import com.aelion.aero.api.ServerRole;
 import com.aelion.aero.module.ModuleCommand;
 import com.aelion.aero.module.ModuleConfig;
 import com.aelion.aero.module.ModuleLogger;
@@ -17,6 +16,7 @@ import com.aelion.aero.module.ProxyModuleContext;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -27,7 +27,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** A proxy with one group {@code Sky Wars} and one server without a group. */
@@ -75,8 +74,7 @@ final class FakeProxy implements ProxyFeatures.Platform {
     final Sender console = new Sender("CONSOLE");
     final ProxyFeatures features;
     private final Path folder;
-    final List<String> registered = new ArrayList<>(List.of("lobby", "sky1"));
-    private Consumer<FleetSnapshot> onFleet;
+    private Runnable remember;
     private Runnable refresh;
     private ModuleCommand command;
 
@@ -144,24 +142,15 @@ final class FakeProxy implements ProxyFeatures.Platform {
         return 500;
     }
 
-    @Override
-    public Collection<String> servers() {
-        return registered;
-    }
-
-    /** The panel answers. */
+    /** The module looks at the fleet again. */
     void updateFleet() {
-        onFleet.accept(snapshot());
+        remember.run();
     }
 
     private FleetSnapshot snapshot() {
         return new FleetSnapshot(servers, List.of(), servers.isEmpty() ? 0 : 1);
     }
 
-    @SuppressWarnings("unchecked")
-    private static Consumer<FleetSnapshot> listener(Object listener) {
-        return (Consumer<FleetSnapshot>) listener;
-    }
 
     /** Implements only the methods given here; every other call fails the test. */
     private static <T> T fake(Class<T> type, Map<String, Function<Object[], Object>> methods) {
@@ -178,11 +167,6 @@ final class FakeProxy implements ProxyFeatures.Platform {
         AeroFleetService fleet = fake(AeroFleetService.class, Map.of(
                 "listServers", args -> servers,
                 "snapshot", args -> snapshot(),
-                "serverRole", args -> args[0].toString().startsWith("lobby") ? ServerRole.LOBBY : ServerRole.BACKEND,
-                "addFleetListener", args -> {
-                    onFleet = listener(args[0]);
-                    return null;
-                },
                 "listGroups", args -> List.of(new FleetGroupSnapshot(
                         "g1", "Sky Wars", "ACTIVE", 0, 0, 1, "online", List.of()))));
         ModuleConfig config = fake(ModuleConfig.class, Map.of(
@@ -192,7 +176,11 @@ final class FakeProxy implements ProxyFeatures.Platform {
                 "integer", args -> settings.getOrDefault(args[0], args[1]),
                 "bool", args -> settings.getOrDefault(args[0], args[1])));
         ModuleScheduler scheduler = fake(ModuleScheduler.class, Map.of("runRepeating", args -> {
-            refresh = (Runnable) args[0];
+            if (args[1].equals(Duration.ZERO)) {
+                refresh = (Runnable) args[0];
+            } else {
+                remember = (Runnable) args[0];
+            }
             return fake(ModuleTask.class, Map.of("cancel", none -> refresh = null));
         }));
         ModuleLogger logger = fake(ModuleLogger.class, Map.of(

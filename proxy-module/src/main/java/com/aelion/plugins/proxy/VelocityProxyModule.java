@@ -14,8 +14,6 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.proxy.server.ServerPing;
 import java.io.IOException;
-import java.util.Collection;
-import java.util.Optional;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -32,13 +30,11 @@ public final class VelocityProxyModule implements AeroModule<VelocityModuleConte
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.builder()
             .hexColors().useUnusualXRepeatedCharacterHexFormat().build();
 
-    private ProxyServer proxy;
     private ProxyFeatures features;
 
     @Override
     public void enable(VelocityModuleContext context) throws IOException {
-        proxy = context.proxy();
-        features = new ProxyFeatures(context, new VelocityPlatform(proxy));
+        features = new ProxyFeatures(context, new VelocityPlatform(context.proxy()));
         features.enable();
         context.subscribe(ProxyPingEvent.class, NORMAL, this::onPing);
         context.subscribe(LoginEvent.class, NORMAL, this::onLogin);
@@ -110,11 +106,6 @@ public final class VelocityProxyModule implements AeroModule<VelocityModuleConte
         if (canStay) {
             player.sendMessage(text);
         } else {
-            RegisteredServer lobby = Optional.ofNullable(features.openLobby()).flatMap(proxy::getServer).orElse(null);
-            if (lobby != null) {
-                event.setResult(ServerResult.allowed(lobby));
-                return;
-            }
             player.disconnect(text);
         }
         event.setResult(ServerResult.denied());
@@ -136,11 +127,6 @@ public final class VelocityProxyModule implements AeroModule<VelocityModuleConte
         @Override
         public int ownPlayerLimit() {
             return proxy.getConfiguration().getShowMaxPlayers();
-        }
-
-        @Override
-        public Collection<String> servers() {
-            return proxy.getAllServers().stream().map(server -> server.getServerInfo().getName()).toList();
         }
     }
 }

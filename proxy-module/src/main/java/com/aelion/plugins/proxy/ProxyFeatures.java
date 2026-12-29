@@ -2,14 +2,12 @@ package com.aelion.plugins.proxy;
 
 import com.aelion.aero.api.FleetServerSnapshot;
 import com.aelion.aero.api.FleetSnapshot;
-import com.aelion.aero.api.ServerRole;
 import com.aelion.aero.module.ModulePlayer;
 import com.aelion.aero.module.ModuleTask;
 import com.aelion.aero.module.ProxyModuleContext;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -26,6 +24,8 @@ final class ProxyFeatures {
     private static final List<String> BYPASS_PERMISSIONS = List.of(
             COMMAND_PERMISSION, "aelion.aero.maintenance.bypass", "aelion.aero.admin");
 
+    private static final Duration REMEMBER_PERIOD = Duration.ofSeconds(5);
+
     /** What only the proxy itself can do. Texts have {@code §} codes. */
     interface Platform {
 
@@ -35,9 +35,6 @@ final class ProxyFeatures {
 
         /** @return player limit from the proxy's own settings */
         int ownPlayerLimit();
-
-        /** @return names of all servers registered on the proxy */
-        Collection<String> servers();
     }
 
     /**
@@ -63,9 +60,10 @@ final class ProxyFeatures {
     void enable() throws IOException {
         maintenance.load();
         context.registerCommand(new MaintenanceCommand(
-                context, maintenance, this::disconnectOthers, () -> rememberServers(context.fleet().snapshot()))
+                context, maintenance, this::disconnectOthers, this::rememberServers)
                 .command());
-        context.fleet().addFleetListener(this::rememberServers);
+        // Not a fleet listener: Aero's API whitelist may forbid those, and the module must run anyway.
+        context.scheduler().runRepeating(this::rememberServers, REMEMBER_PERIOD, REMEMBER_PERIOD);
         startTabList();
         if (maintenance.network()) {
             context.logger().info("The network is in maintenance");
@@ -132,23 +130,8 @@ final class ProxyFeatures {
         return known == null ? maintenance.rememberedGroup(registryName(server)) : known.groupId();
     }
 
-    /** @return lobby in an open group for a player who has no server to stay on, or {@code null} */
-    String openLobby() {
-        Map<String, String> closed = maintenance.groups();
-        String best = null;
-        int fewest = Integer.MAX_VALUE;
-        for (String name : platform.servers()) {
-            FleetServerSnapshot server = findServer(name);
-            if (server != null && server.joinable() && !closed.containsKey(server.groupId())
-                    && context.fleet().serverRole(name) == ServerRole.LOBBY && server.currentPlayers() < fewest) {
-                best = name;
-                fewest = server.currentPlayers();
-            }
-        }
-        return best;
-    }
-
-    private void rememberServers(FleetSnapshot fleet) {
+    private void rememberServers() {
+        FleetSnapshot fleet = context.fleet().snapshot();
         if (fleet.fetchedAtMillis() == 0) {
             return;
         }
