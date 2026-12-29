@@ -9,6 +9,7 @@ import com.aelion.plugins.signs.config.SignLayoutsHolder;
 import com.aelion.plugins.signs.config.SignsConfig;
 import com.aelion.plugins.signs.model.ManagedSign;
 import com.aelion.plugins.signs.platform.SignsPlatform;
+import com.aelion.plugins.signs.util.SignNames;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -23,6 +24,8 @@ import org.bukkit.block.Sign;
 import org.bukkit.entity.Player;
 
 public final class SignRenderer {
+
+    private static final String NAME_TOKEN = "%name%";
 
     /**
      * Immutable cached visual output for one managed sign, used to skip redundant
@@ -162,7 +165,9 @@ public final class SignRenderer {
         }
 
         final Block block = location.getBlock();
-        return renderToTarget(managed, advanceAnimationTick, new RenderTarget() {
+        int lineWidth = block.getType().name().contains("HANGING")
+                ? SignNames.HANGING_LINE_WIDTH : SignNames.LINE_WIDTH;
+        return renderToTarget(managed, advanceAnimationTick, lineWidth, new RenderTarget() {
             @Override
             public boolean write(String[] lines, Material behindMaterial, boolean behindChanged) {
                 BlockState state = block.getState();
@@ -186,6 +191,15 @@ public final class SignRenderer {
      * {@code target.write(...)} whenever the visual output is identical to the last painted snapshot.
      */
     boolean renderToTarget(ManagedSign managed, boolean advanceAnimationTick, RenderTarget target) {
+        return renderToTarget(managed, advanceAnimationTick, SignNames.LINE_WIDTH, target);
+    }
+
+    private boolean renderToTarget(
+            ManagedSign managed,
+            boolean advanceAnimationTick,
+            int lineWidth,
+            RenderTarget target
+    ) {
         SignLayoutState state = SignLayoutState.fromConfigKey(managed.wallState());
         SignLayoutsHolder holder = config.layout(managed.layoutName(), managed.targetGroup(), state);
         if (advanceAnimationTick && !paintsOnAnimationTick(holder)) {
@@ -220,7 +234,7 @@ public final class SignRenderer {
         SignLayoutFrame frame = holder.frameAt(frameIndex);
 
         Map<String, String> values = new HashMap<String, String>();
-        values.put("name", escapeUntrusted(managed.assignedDisplayName() == null ? managed.targetGroup() : managed.assignedDisplayName()));
+        String name = managed.assignedDisplayName() == null ? managed.targetGroup() : managed.assignedDisplayName();
         values.put("group", escapeUntrusted(managed.targetGroup()));
         values.put("online", String.valueOf(managed.assignedOnline()));
         values.put("max", String.valueOf(managed.assignedMax()));
@@ -232,7 +246,7 @@ public final class SignRenderer {
 
         String[] lines = new String[4];
         for (int i = 0; i < 4; i++) {
-            lines[i] = Placeholders.apply(frame.lines().get(i), values);
+            lines[i] = renderLine(frame.lines().get(i), name, values, lineWidth);
         }
         Material behind = frame.blockMaterial();
         RenderSnapshot next = new RenderSnapshot(lines, behind);
@@ -248,6 +262,20 @@ public final class SignRenderer {
             renderCache.put(managed.key(), next);
         }
         return wrote;
+    }
+
+    private String renderLine(String template, String name, Map<String, String> values, int lineWidth) {
+        int uses = 0;
+        if (template != null) {
+            for (int at = template.indexOf(NAME_TOKEN); at >= 0; at = template.indexOf(NAME_TOKEN, at + NAME_TOKEN.length())) {
+                uses++;
+            }
+        }
+        if (uses > 0) {
+            values.put("name", "");
+            values.put("name", escapeUntrusted(SignNames.fit(name, Placeholders.apply(template, values), uses, lineWidth)));
+        }
+        return Placeholders.apply(template, values);
     }
 
     private String escapeUntrusted(String raw) {

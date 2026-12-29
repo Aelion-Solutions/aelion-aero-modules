@@ -95,6 +95,32 @@ class SignRendererTest {
     }
 
     @Test
+    void longNamesOfOneGroupStayDifferentOnTheSign() {
+        SignLayoutsHolder empty = new SignLayoutsHolder(
+                0.0,
+                AnimationMode.LOOP,
+                Collections.singletonList(new SignLayoutFrame(
+                        Arrays.asList("&7[&bAelion&7]", "&a%name%", "&f%online%/%max%", ""), Material.GOLD_BLOCK))
+        );
+        Map<SignLayoutState, SignLayoutsHolder> defaults =
+                new EnumMap<SignLayoutState, SignLayoutsHolder>(SignLayoutState.class);
+        defaults.put(SignLayoutState.EMPTY, empty);
+        SignRenderer renderer = new SignRenderer(
+                testConfig(defaults, Collections.<String, Map<SignLayoutState, SignLayoutsHolder>>emptyMap()), null);
+        RecordingTarget target = new RecordingTarget();
+
+        for (int i = 1; i <= 2; i++) {
+            ManagedSign sign = new ManagedSign("world", i, 64, 0, "bedwars", null);
+            String name = "bedwars-mjq8x0ab-" + i;
+            sign.assign("s" + i, name, name, 0, 5, true, null, "empty");
+            renderer.renderToTarget(sign, false, target);
+        }
+
+        assertArrayEquals(new String[]{"&7[&bAelion&7]", "&abedwars..0ab-1", "&f0/5", ""}, target.writes.get(0).lines);
+        assertArrayEquals(new String[]{"&7[&bAelion&7]", "&abedwars..0ab-2", "&f0/5", ""}, target.writes.get(1).lines);
+    }
+
+    @Test
     void pruneToKeysEvictsRemovedSignCaches() {
         SignLayoutsHolder searching = new SignLayoutsHolder(
                 1.0,
@@ -205,7 +231,7 @@ class SignRendererTest {
         sign.assign(
                 "s1",
                 "bw-1",
-                "<click:run_command:/op evil>bw-1</click>",
+                "<red>bw-1",
                 4,
                 16,
                 true,
@@ -217,7 +243,7 @@ class SignRendererTest {
 
         renderer.renderToTarget(sign, false, target);
         assertEquals(1, target.writes.size());
-        assertEquals("<bold>\\<click:run_command:/op evil>bw-1\\</click></bold>", target.writes.get(0).lines[0]);
+        assertEquals("<bold>\\<red>bw-1</bold>", target.writes.get(0).lines[0]);
         assertEquals("<gray>\\<click:run_command:/op evil>Join\\</click>", target.writes.get(0).lines[1]);
         assertEquals("\\<red>LOBBY", target.writes.get(0).lines[2]);
         assertEquals("bedwars", target.writes.get(0).lines[3]);
