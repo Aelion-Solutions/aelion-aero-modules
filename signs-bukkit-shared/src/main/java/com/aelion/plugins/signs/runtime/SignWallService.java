@@ -32,7 +32,6 @@ import java.util.function.Consumer;
 import java.util.logging.Logger;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
-import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
 
 public final class SignWallService {
@@ -71,15 +70,6 @@ public final class SignWallService {
     private final Map<UUID, Long> clickCooldown = new HashMap<UUID, Long>();
     private final Map<UUID, Long> cooldownFeedbackAt = new HashMap<UUID, Long>();
     private final Map<String, Long> lastRenderErrorAt = new HashMap<String, Long>();
-
-    public SignWallService(JavaPlugin plugin, SignStore store, SignsPlatform platform) {
-        this(
-                plugin.getLogger(),
-                store,
-                platform,
-                new SignsTaskScheduler.BukkitSchedulerAdapter(plugin)
-        );
-    }
 
     public SignWallService(
             Logger logger,

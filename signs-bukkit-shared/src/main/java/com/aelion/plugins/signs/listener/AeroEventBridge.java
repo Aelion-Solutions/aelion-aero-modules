@@ -11,7 +11,6 @@ import org.bukkit.event.Listener;
 import org.bukkit.plugin.EventExecutor;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
-import org.bukkit.plugin.java.JavaPlugin;
 
 /**
  * Registers dynamic Bukkit listeners for Aero v0.6.69+ runtime events
@@ -44,7 +43,7 @@ public final class AeroEventBridge implements Listener {
      * Attempts to register Bukkit event listeners for {@code AeroFleetUpdateEvent} and
      * {@code AeroDrainEvent} if present on the runtime classpath.
      */
-    public void register(JavaPlugin plugin) {
+    public void register(Plugin plugin) {
         if (plugin == null) {
             return;
         }

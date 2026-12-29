@@ -1,0 +1,9 @@
+{
+  "id": "signs",
+  "name": "Aelion Signs",
+  "version": "${version}",
+  "moduleApi": 1,
+  "minAero": "0.7.20",
+  "main": { "bukkit": "com.aelion.plugins.signs.paper.v26.SignsPaperModule" },
+  "replacesPlugin": "AelionSigns"
+}

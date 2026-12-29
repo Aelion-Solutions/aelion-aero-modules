@@ -23,7 +23,6 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.plugin.java.JavaPlugin;
 
 public final class SignStore {
 
@@ -70,10 +69,6 @@ public final class SignStore {
     private final Map<ChunkKey, Set<ManagedSign>> byChunk = new HashMap<ChunkKey, Set<ManagedSign>>();
     private boolean dirty;
     private long mutationGeneration;
-
-    public SignStore(JavaPlugin plugin) {
-        this(plugin.getDataFolder(), plugin.getLogger());
-    }
 
     public SignStore(File dataFolder, Logger logger) {
         this.dataFolder = dataFolder;
