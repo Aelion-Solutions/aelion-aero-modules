@@ -31,16 +31,53 @@ import org.junit.jupiter.api.Test;
 class SignAssignmentEngineTest {
 
     @Test
-    void runningNonJoinableStillDisplaysEmpty() {
-        FleetServerSnapshot member = server("s1", "arena-1", "running", 0, 20, false, null);
-        FleetGroupSnapshot group = group("bedwars", "empty", member);
+    void runningServerNobodyCanJoinDoesNotLookOpen() {
+        for (int online : new int[] {0, 5}) {
+            FleetServerSnapshot member = server("s1", "arena-1", "running", online, 20, false, null);
+            FleetGroupSnapshot group = group("bedwars", online == 0 ? "empty" : "online", member);
+            ManagedSign sign = new ManagedSign("world", 0, 64, 0, "bedwars", null);
+
+            engine(emptyConfig(false)).reassign(Collections.singletonList(sign), fleet(group));
+
+            assertNull(sign.assignedServerId());
+            assertEquals("searching", sign.wallState());
+            assertEquals("bedwars", sign.assignedDisplayName());
+        }
+    }
+
+    @Test
+    void signLeavesServerThatStopsBeingJoinableAndComesBack() {
+        SignAssignmentEngine engine = engine(emptyConfig(true));
+        ManagedSign sign = new ManagedSign("world", 0, 64, 0, "bedwars", null);
+        FleetServerSnapshot open = server("s1", "arena-1", "running", 5, 20, true, null);
+        FleetServerSnapshot closed = server("s1", "arena-1", "running", 5, 20, false, null);
+        FleetServerSnapshot other = server("s2", "arena-2", "running", 0, 20, true, null);
+
+        engine.reassign(Collections.singletonList(sign), fleet(group("bedwars", "running", open)));
+        assertEquals("s1", sign.assignedServerId());
+
+        engine.reassign(Collections.singletonList(sign), fleet(group("bedwars", "running", closed)));
+        assertNull(sign.assignedServerId());
+        assertEquals("searching", sign.wallState());
+
+        engine.reassign(Collections.singletonList(sign), fleet(group("bedwars", "running", closed, other)));
+        assertEquals("s2", sign.assignedServerId());
+        assertEquals("empty", sign.wallState());
+
+        engine.reassign(Collections.singletonList(sign), fleet(group("bedwars", "running", open)));
+        assertEquals("s1", sign.assignedServerId());
+        assertEquals("online", sign.wallState());
+    }
+
+    @Test
+    void fullServerStillShowsFullAlthoughItIsNotJoinable() {
+        FleetServerSnapshot member = server("s1", "arena-1", "running", 20, 20, false, null);
         ManagedSign sign = new ManagedSign("world", 0, 64, 0, "bedwars", null);
 
-        engine(emptyConfig(false)).reassign(Collections.singletonList(sign), fleet(group));
+        engine(emptyConfig(false)).reassign(Collections.singletonList(sign), fleet(group("bedwars", "running", member)));
 
         assertEquals("s1", sign.assignedServerId());
-        assertEquals("empty", sign.wallState());
-        assertFalse(sign.assignedJoinable());
+        assertEquals("full", sign.wallState());
     }
 
     @Test
