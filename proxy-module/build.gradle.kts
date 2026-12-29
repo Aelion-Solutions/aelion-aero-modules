@@ -11,7 +11,7 @@ dependencies {
     compileOnly("com.aelion.aero:aero-module-api-velocity:${property("aeroModuleApiVersion")}")
     compileOnly("com.aelion.aero:aero-module-api-bungee:${property("aeroModuleApiVersion")}")
     compileOnly("com.velocitypowered:velocity-api:4.4.1")
-    compileOnly("net.md-5:bungeecord-api:1.21-R0.3") {
+    compileOnly("net.md-5:bungeecord-api:1.21-R0.4") {
         exclude(group = "com.mojang")
     }
 
