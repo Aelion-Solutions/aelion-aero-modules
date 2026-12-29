@@ -70,6 +70,7 @@ fun module(name: String, path: String) {
 }
 
 module("common", "common")
+module("luckperms", "modules/luckperms")
 module("party", "modules/party")
 module("proxy", "modules/proxy")
 module("signs-shared", "modules/signs/shared")

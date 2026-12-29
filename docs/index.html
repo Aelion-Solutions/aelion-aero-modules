@@ -73,6 +73,19 @@
         <a href="https://github.com/Aelion-Solutions/aelion-aero-modules/tree/main/modules/proxy">Commands and settings for Proxy</a>
       </div>
     </article>
+
+    <article>
+      <pre><code>/lp user Steve parent add builder aelion-group=Lobby
+
+/lp group default permission set
+    essentials.fly true aelion-server=Lobby-1</code></pre>
+      <div>
+        <h3>LuckPerms</h3>
+        <p>Give a rank or permission on one group or server only, for example builder on all lobby servers. Ranks stay in the LuckPerms plugin.</p>
+        <p class="runs">Runs on Paper, Velocity and BungeeCord, needs LuckPerms</p>
+        <a href="https://github.com/Aelion-Solutions/aelion-aero-modules/tree/main/modules/luckperms">Setup and examples for LuckPerms</a>
+      </div>
+    </article>
   </div>
 </section>
 
@@ -82,11 +95,11 @@
     <div>
       <h3>In Aelion Cloud</h3>
       <p>Open the <b>Modules</b> tab of a proxy or standalone server, or <b>Templates → Actions → Modules</b> for servers of a template. Pick the module and restart the server. Aelion Cloud downloads the right file.</p>
-      <p class="note">Needs Aelion Cloud 0.8.0-nightly.4 or newer. Proxy appears in the list in the version after that.</p>
+      <p class="note">Needs Aelion Cloud 0.8.0-nightly.4 or newer. Proxy and LuckPerms appear in the list in versions after that.</p>
     </div>
     <div>
       <h3>By hand</h3>
-      <p>Take the JAR from the <a href="https://github.com/Aelion-Solutions/aelion-aero-modules/releases/latest">latest release</a>. Signs also works as a normal plugin in <code>plugins/</code> next to Aero. For Party and Proxy, follow the <a href="https://github.com/Aelion-Solutions/aelion-aero#aero-modules">Aero guide</a>.</p>
+      <p>Take the JAR from the <a href="https://github.com/Aelion-Solutions/aelion-aero-modules/releases/latest">latest release</a>. Signs also works as a normal plugin in <code>plugins/</code> next to Aero. For Party, Proxy and LuckPerms, follow the <a href="https://github.com/Aelion-Solutions/aelion-aero#aero-modules">Aero guide</a>.</p>
     </div>
   </div>
 </section>
@@ -101,9 +114,10 @@
         <tr><th>Signs</th><td data-l="Tested">Minecraft 1.8.8, 1.12.2, 1.16.5, 1.17.1, 1.20.6 and 26.4.1, on Paper</td><td data-l="Use with caution">Other versions from 1.8 to 26.4, Spigot and Purpur</td></tr>
         <tr><th>Party</th><td data-l="Tested">Velocity 4.4.1</td><td data-l="Use with caution">Other Velocity 4.4 versions. BungeeCord and Waterfall are not supported</td></tr>
         <tr><th>Proxy</th><td data-l="Tested">Velocity 4.4.1</td><td data-l="Use with caution">BungeeCord, so far only tested with bots, and Waterfall</td></tr>
+        <tr><th>LuckPerms</th><td data-l="Tested">Minecraft 1.12.2 and 26.4.1, on Paper</td><td data-l="Use with caution">Other versions from 1.8 to 26.4, Spigot, Velocity and BungeeCord, so far only tested with bots, and Waterfall</td></tr>
       </tbody>
     </table>
-    <p class="note">Modules need Aero 0.7.20 or newer, and 0.7.24 on Minecraft 1.17.1 and older.</p>
+    <p class="note">Modules need Aero 0.7.20 or newer, and 0.7.24 on Minecraft 1.17.1 and older. LuckPerms needs Aero 0.7.26.</p>
   </div>
 </section>
 

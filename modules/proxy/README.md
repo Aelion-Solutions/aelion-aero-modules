@@ -49,7 +49,7 @@ Settings and texts are in the module's `config.yml`; `/ae modules reload proxy` 
 
 ## Good to Know
 
-With several proxies, each one has its own settings, player limit and maintenance state, so run `/maintenance` on all of them. A closed group does not cover servers that have a custom name in the proxy's server list in the panel. A player who joins, whose server goes down or whose switch to another server fails is disconnected if Aero sends them to a closed group, also when a lobby in another group is open. `/ae maintenance` from Aero is separate: it only marks servers that are running right now and is forgotten on a restart.
+With several proxies, each one has its own settings, player limit and maintenance state, so run `/maintenance` on all of them. With Aelion Cloud 0.8.0-nightly.4 and older, a closed group does not cover servers that have a custom name in the proxy's server list. A player who joins, whose server goes down or whose switch to another server fails is disconnected if Aero sends them to a closed group, also when a lobby in another group is open. `/ae maintenance` from Aero is separate: it only marks servers that are running right now and is forgotten on a restart.
 
 ## Download
 

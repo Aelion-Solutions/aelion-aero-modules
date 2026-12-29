@@ -1,0 +1,13 @@
+{
+  "id": "aelion-luckperms",
+  "name": "Aelion LuckPerms",
+  "version": "${version}",
+  "moduleApi": 1,
+  "minAero": "0.7.26",
+  "main": {
+    "bukkit": "com.aelion.plugins.luckperms.ServerLuckPermsModule",
+    "velocity": "com.aelion.plugins.luckperms.VelocityLuckPermsModule",
+    "bungee": "com.aelion.plugins.luckperms.BungeeLuckPermsModule"
+  },
+  "needsPlugins": ["LuckPerms"]
+}

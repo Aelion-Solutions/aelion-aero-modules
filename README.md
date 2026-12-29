@@ -17,6 +17,7 @@ Ready-made features for Minecraft networks on [Aelion Cloud](https://github.com/
 | <a href="modules/signs/README.md"><img src="modules/signs/images/wall.jpg" width="320" alt="A wall of join signs in a lobby"></a> | **[Signs](modules/signs/README.md)**<br>Join signs that show live servers, player counts and states | Paper |
 | <a href="modules/party/README.md"><img src="modules/party/images/chat.jpg" width="320" alt="Party invitation and party chat"></a> | **[Party](modules/party/README.md)**<br>Players invite friends and enter games together | Velocity |
 | <a href="modules/proxy/README.md"><img src="modules/proxy/images/tab-list.jpg" width="320" alt="Tab list with server, group and player count"></a> | **[Proxy](modules/proxy/README.md)**<br>Server list text, tab list and maintenance for the network | Velocity, BungeeCord |
+| | **[LuckPerms](modules/luckperms/README.md)**<br>Ranks and permissions for one group or server only, with the LuckPerms plugin | Paper, Velocity, BungeeCord |
 
 Each page lists commands, settings and the versions we tested.
 
@@ -47,7 +48,7 @@ Requires **JDK 25** and **JDK 21**. `com.aelion.aero:aero-api` resolves automati
 
 Gradle names a project after its folder, so `modules/signs/paper-26` is `:signs-paper-26`.
 
-To test against an unreleased local `aero-api` build, publish it from `aelion-aero` first with `./gradlew :aero-api:publishToMavenLocal`. `party`, `proxy` and `signs-shared` also need `:aero-module-api:publishToMavenLocal`, `signs-shared` the same for `:aero-module-api-bukkit`, and `proxy` for `:aero-module-api-velocity` and `:aero-module-api-bungee`, with the version from `aeroModuleApiVersion` in `gradle.properties`.
+To test against an unreleased local `aero-api` build, publish it from `aelion-aero` first with `./gradlew :aero-api:publishToMavenLocal`. `luckperms`, `party`, `proxy` and `signs-shared` also need `:aero-module-api:publishToMavenLocal`, `signs-shared` the same for `:aero-module-api-bukkit`, and `luckperms` and `proxy` for `:aero-module-api-velocity` and `:aero-module-api-bungee`, with the version from `aeroModuleApiVersion` in `gradle.properties`.
 
 ### Adding a Module
 
