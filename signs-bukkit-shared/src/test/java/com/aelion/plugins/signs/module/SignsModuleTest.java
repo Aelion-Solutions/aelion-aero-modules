@@ -12,6 +12,7 @@ import com.aelion.aero.module.ModuleScheduler;
 import com.aelion.aero.module.ModuleTask;
 import com.aelion.aero.module.bukkit.BukkitModuleContext;
 import com.aelion.plugins.signs.platform.LegacySignsPlatform;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
@@ -23,11 +24,13 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -105,11 +108,23 @@ class SignsModuleTest {
         assertFalse(log.toString().contains("enabled with"));
     }
 
+    @AfterEach
+    void removeServer() throws Exception {
+        setServer(null);
+    }
+
+    /** Bukkit asks its server when a permission is created, and setServer() works only once. */
+    private static void setServer(Server server) throws Exception {
+        Field field = Bukkit.class.getDeclaredField("server");
+        field.setAccessible(true);
+        field.set(null, server);
+    }
+
     private void write(String file, String content) throws Exception {
         Files.write(folder.resolve(file), content.getBytes(StandardCharsets.UTF_8));
     }
 
-    private BukkitModuleContext context() {
+    private BukkitModuleContext context() throws Exception {
         PluginManager manager = fake(PluginManager.class, (proxy, method, args) -> {
             switch (method.getName()) {
                 case "getPermission":
@@ -123,11 +138,16 @@ class SignsModuleTest {
                 case "disablePlugin":
                     aeroDisabled.add("disabled");
                     return null;
+                case "getPermissionSubscriptions":
+                    return Collections.emptySet();
+                case "recalculatePermissionDefaults":
+                    return null;
                 default:
                     throw new UnsupportedOperationException(method.toString());
             }
         });
         Server server = fake(Server.class, (proxy, method, args) -> manager);
+        setServer(server);
         Plugin aero = fake(Plugin.class, (proxy, method, args) ->
                 "isEnabled".equals(method.getName()) ? (Object) Boolean.TRUE : server);
         ModuleLogger logger = fake(ModuleLogger.class, (proxy, method, args) -> {

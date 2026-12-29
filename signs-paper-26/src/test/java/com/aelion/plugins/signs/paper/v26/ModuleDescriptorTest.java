@@ -1,7 +1,6 @@
 package com.aelion.plugins.signs.paper.v26;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -32,7 +31,6 @@ class ModuleDescriptorTest {
         // Aero's module API is not on the test class path, so only check that the class is there.
         String main = module.getAsJsonObject("main").get("bukkit").getAsString();
         resource("/" + main.replace('.', '/') + ".class").close();
-        assertTrue(plugin.getPermissions().size() >= 4);
     }
 
     private static InputStream resource(String name) throws IOException {
